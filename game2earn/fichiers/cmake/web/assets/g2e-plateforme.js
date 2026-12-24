@@ -102,7 +102,7 @@ function g2e_ecrire_config(session) {
       // restent autour du personnage. La stéréo simple coûte bien moins de calcul que le son spatialisé.
       config.drawing = { draw_hotbar: false, draw_character_status: false, minimap: { appearances: { NORMAL: { size: Math.round(G2E_MINICARTE * g2e_finesse()) } } } };
       // Les consignes passent au-dessus du personnage : en bas, elles seraient sous les pouces.
-      config.arena_mode_gui = { knockout_indicators_position: "LEFT_TOP", show_recent_knockouts_num: 3, keep_recent_knockouts_for_seconds: 5, context_tip_settings: { tip_offset_mult: 0.3 } };
+      config.arena_mode_gui = { knockout_indicators_position: "LEFT_TOP", show_recent_knockouts_num: 3, keep_recent_knockouts_for_seconds: 5, context_tip_settings: { tip_offset_mult: 0.23 } };
       config.audio = { output_mode: "AUTO" };
       // Chaque son lancé coûte du calcul : les douilles qui roulent par terre sont les premières à se taire.
       config.sound = { max_short_sounds: 12, max_shell_sounds_per_gun: 0, max_shell_roll_sounds_per_gun: 0 };

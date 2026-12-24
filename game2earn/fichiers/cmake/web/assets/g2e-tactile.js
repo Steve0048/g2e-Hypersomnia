@@ -99,6 +99,7 @@ var G2E_ICONES = {
   lame: '<path d="M14.5 9.5 20 4M4 20l3.2-1 9.3-9.3a2 2 0 0 0-2.8-2.8L4.6 16.6 4 20Z"/>',
   lancer: '<circle cx="16.5" cy="8" r="3.5"/><path d="M4 20c1.6-5.6 4.6-9 8.8-10.2M4 20l4-.6M4 20l.2-4"/>',
   poser: '<rect x="5" y="9" width="14" height="10" rx="2"/><path d="M9 9V6.5a3 3 0 0 1 6 0V9M9 14h2M13 14h2"/>',
+  suivant: '<path d="M3 12s3.2-5.5 8.5-5.5c2.2 0 4 .9 5.4 2M3 12s3.2 5.5 8.5 5.5c2.2 0 4-.9 5.4-2"/><circle cx="11" cy="12" r="2.2"/><path d="m17.5 8.8 3.2 3.2-3.2 3.2"/>',
   tir2: '<circle cx="12" cy="12" r="8.5"/><circle cx="12" cy="12" r="3"/><path d="M12 3.5v3M12 17.5v3"/>',
   recharger: '<path d="M19.5 12a7.5 7.5 0 1 1-2.2-5.3"/><path d="M19.8 3.6v4h-4"/>',
   esquive: '<path d="m5 6 6 6-6 6M12.5 6l6 6-6 6"/>',
@@ -145,6 +146,8 @@ function g2e_style() {
   s.textContent = [
     "#g2e-tactile{position:fixed;inset:0;z-index:5;touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;display:none;--op:1;font-family:system-ui,sans-serif}",
     "#g2e-tactile.actif,#g2e-tactile.edition{display:block}",
+    "#g2e-tactile.regarde .g2e-joy{visibility:hidden}",
+    "#g2e-tactile.regarde .g2e-b.tir{background:rgba(24,34,60,.82);border-color:rgba(170,195,255,.5)}",
     ".g2e-joy{position:absolute;border-radius:50%;pointer-events:none;opacity:calc(var(--op)*.55);transition:opacity .15s;will-change:transform;",
     "background:radial-gradient(circle,rgba(150,190,255,.05) 0,rgba(150,190,255,.12) 68%,rgba(150,190,255,.02) 71%);border:2px solid rgba(200,220,255,.3)}",
     ".g2e-joy.vu{opacity:var(--op)}",
@@ -560,12 +563,15 @@ function g2e_creer_interface() {
   var regard = { x: 1, y: 0 };
   var derniereVisee = -1e9;
   var derniersBits = -1;
+  var derniereRevue = -1e9;
   var derniereIcone = "";
 
   g2e_tactile.image = function (t, dt) {
     var b = g2e_tactile.module._g2e_commandes ? g2e_tactile.module._g2e_commandes() : 0;
     bits = b;
-    if ((b & 0xe7fff) !== derniersBits) {
+    // En spectateur, on relit aussi la liste des joueurs : elle change sans que les commandes changent.
+    if ((b & 0xe7fff) !== derniersBits || (!(b & 1) && t - derniereRevue > 500)) {
+      derniereRevue = t;
       derniersBits = b & 0xe7fff;
       contexte(b);
     }
@@ -608,8 +614,14 @@ function g2e_creer_interface() {
     var connu = (b & 1) !== 0;
     var enMain = (b >> 5) & 7;
     var g = (b >> 8) & 15;
+    // Éliminé ou spectateur : il ne reste qu'à passer d'un joueur à l'autre, s'il y en a plusieurs à regarder.
+    var match = typeof g2e_barre !== "undefined" ? g2e_barre.etat : null;
+    var moi = match && match.joueurs.filter(function (j) { return j.moi; })[0];
+    var regarde = !connu && !!match && match.joueurs.length > 0 && (!moi || !moi.vivant);
+    var aRegarder = regarde ? match.joueurs.filter(function (j) { return j.vivant && !j.moi && (!moi || j.camp === moi.camp); }).length : 0;
+    racine.classList.toggle("regarde", regarde);
     var utile = {
-      tir: true, esquive: true,
+      tir: !regarde || aRegarder > 1, esquive: !regarde,
       recharger: (b & 16) !== 0,
       // Le tir secondaire : l'attaque forte à l'arme blanche, le lancer court d'une grenade, l'arme de la seconde main.
       tir2: connu && (enMain === 2 || enMain === 3 || (b & 524288) !== 0 || g2e_tutoriel()),
@@ -632,11 +644,11 @@ function g2e_creer_interface() {
         if (id === "interagir" || id === "bombe") g2e_vibrer(15);
       }
     });
-    var icone = enMain === 2 ? "lame" : enMain === 3 ? "lancer" : enMain === 4 ? "poser" : "tir";
+    var icone = regarde ? "suivant" : enMain === 2 ? "lame" : enMain === 3 ? "lancer" : enMain === 4 ? "poser" : "tir";
     if (icone !== derniereIcone) {
       derniereIcone = icone;
       els.tir.innerHTML = g2e_icone(icone);
-      els.tir.setAttribute("aria-label", { tir: g2e_dit("Tirer", "Fire"), lame: g2e_dit("Frapper", "Strike"), lancer: g2e_dit("Lancer", "Throw"), poser: g2e_dit("Poser la bombe", "Plant the bomb") }[icone]);
+      els.tir.setAttribute("aria-label", { tir: g2e_dit("Tirer", "Fire"), lame: g2e_dit("Frapper", "Strike"), lancer: g2e_dit("Lancer", "Throw"), poser: g2e_dit("Poser la bombe", "Plant the bomb"), suivant: g2e_dit("Joueur suivant", "Next player") }[icone]);
     }
     placer();
   }

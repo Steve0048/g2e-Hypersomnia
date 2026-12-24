@@ -241,7 +241,7 @@ index 8ac5872..34052a3 100644
  #else
  		(void)settings;
 diff --git a/src/application/setups/client/client_setup.cpp b/src/application/setups/client/client_setup.cpp
-index 661a3bc..932f601 100644
+index 661a3bc..674ff5c 100644
 --- a/src/application/setups/client/client_setup.cpp
 +++ b/src/application/setups/client/client_setup.cpp
 @@ -61,6 +61,7 @@
@@ -252,7 +252,33 @@ index 661a3bc..932f601 100644
  
  #if BUILD_WEBRTC
  
-@@ -942,6 +943,14 @@ std::string client_setup::get_browser_location() const {
+@@ -77,7 +78,25 @@ static constexpr double webrtc_negotiation_limit_secs = 20.0;
+ 
+ static const auto unreachable_through_masterserver_v = std::string("Couldn't reach the server through masterserver.hypersomnia.io. Try again later.");
+ 
++/* Game2Earn : dans un défi, le joueur n'a pas choisi de serveur ; on lui dit ce qui se passe, sans nom de machine. */
++
++static std::string echec_de_connexion(const std::string& server_name) {
++	if (g2e::defi()) {
++		return g2e::reessais().epuise() ?
++			std::string("The match can't be reached. Check your connection, then try again.") :
++			std::string("Connecting to the match server... trying again in a moment.")
++		;
++	}
++
++	return typesafe_sprintf("Failed to establish connection with %x", server_name);
++}
++
+ static void connecting_line(const std::string& server_name, const double secs) {
++	if (g2e::defi()) {
++		augs::imgui::text("Connecting to the match server...");
++		return;
++	}
++
+ 	augs::imgui::text("Connecting to %x\nTime: %2f seconds", server_name, secs);
+ }
+ 
+@@ -942,6 +961,14 @@ std::string client_setup::get_browser_location() const {
  void client_setup::connect() {
  	connect_called = true;
  
@@ -267,7 +293,14 @@ index 661a3bc..932f601 100644
  	augs::network::enable_detailed_logs(true);
  
  	auto connect_identity = client_connect_identity();
-@@ -2071,6 +2080,10 @@ custom_imgui_result client_setup::perform_custom_imgui(
+@@ -2065,12 +2092,16 @@ custom_imgui_result client_setup::perform_custom_imgui(
+ 				the game never connects then - said so, with Retry.
+ 			*/
+ 
+-			text("Failed to establish connection with %x", get_displayed_connecting_server_name());
++			text(::echec_de_connexion(get_displayed_connecting_server_name()));
+ 			text("Reason:\n");
+ 			text(webrtc_client->get_status());
  			text("\n");
  			ImGui::Separator();
  
@@ -278,7 +311,16 @@ index 661a3bc..932f601 100644
  			if (ImGui::Button("Retry")) {
  				return custom_imgui_result::RETRY;
  			}
-@@ -2251,6 +2264,10 @@ custom_imgui_result client_setup::perform_custom_imgui(
+@@ -2130,7 +2161,7 @@ custom_imgui_result client_setup::perform_custom_imgui(
+ 				text("Lost connection to the server.");
+ 			}
+ 			else if (state == C::NETCODE_NEGOTIATING_CONNECTION) {
+-				text("Failed to establish connection with %x", get_displayed_connecting_server_name());
++				text(::echec_de_connexion(get_displayed_connecting_server_name()));
+ 
+ 				/*
+ 					What the handshake learned - each only a hint, but better than a bare timeout.
+@@ -2251,6 +2282,10 @@ custom_imgui_result client_setup::perform_custom_imgui(
  				*/
  
  				if (!failed_on_list_key()) {
@@ -384,7 +426,7 @@ index e7b49aa..cbb3b46 100644
  	b2BlockAllocator& migrated_allocator = migrated_b2World.m_blockAllocator;
  
 diff --git a/src/view/mode_gui/arena/arena_context_tip.h b/src/view/mode_gui/arena/arena_context_tip.h
-index d57fa8a..249121f 100644
+index d57fa8a..f880311 100644
 --- a/src/view/mode_gui/arena/arena_context_tip.h
 +++ b/src/view/mode_gui/arena/arena_context_tip.h
 @@ -10,6 +10,10 @@
@@ -429,7 +471,17 @@ index d57fa8a..249121f 100644
  		viewed_character.for_each_contained_item_recursive(
  			[&](const auto& item) {
  				const auto genre = genre_de(item);
-@@ -464,6 +485,10 @@ inline void draw_context_tip(
+@@ -283,7 +304,8 @@ inline void draw_context_tip(
+ 
+ 		if (current_faction == faction_type::SPECTATOR) {
+ 			if (const bool can_change_teams = typed_mode.team_choice_allowed(mode_input)) {
+-				if (!team_choice_opened) {
++				/* Game2Earn : dans un défi, le serveur place chaque joueur ; on ne change pas de camp. */
++				if (!team_choice_opened && !g2e::defi()) {
+ 					return do_text("You are a Spectator. Press {CHOOSE_TEAM} to change teams.");
+ 				}
+ 			}
+@@ -464,6 +486,10 @@ inline void draw_context_tip(
  			if (mode_input.rules.has_economy()) {
  				if (::buy_area_in_range(viewed_character) && !buy_menu_opened) {
  					if (typed_mode.get_buy_seconds_left(mode_input) <= 0.f) {
@@ -594,6 +646,48 @@ index 920f97f..a079357 100644
  		if (cinematic) {
  			if (prediction.play_unpredictable) {
  				draw_scoreboard();
+diff --git a/src/view/mode_gui/arena/arena_spectator_gui.cpp b/src/view/mode_gui/arena/arena_spectator_gui.cpp
+index 60da51e..6a8ba6a 100644
+--- a/src/view/mode_gui/arena/arena_spectator_gui.cpp
++++ b/src/view/mode_gui/arena/arena_spectator_gui.cpp
+@@ -12,6 +12,7 @@
+ #include "game/detail/sentience/sentience_getters.h"
+ #include "augs/templates/logically_empty.h"
+ #include "augs/drawing/drawing.hpp"
++#include "game2earn/g2e.h"
+ 
+ const auto secs_before_accepting_inputs_after_death = 3.0;
+ const auto secs_until_switching_dead_teammate = 1.0;
+@@ -132,7 +133,11 @@ void arena_spectator_gui::draw_gui(
+ 	const auto bound_left = augs::event::keys::key::RMOUSE;
+ 	const auto bound_right = augs::event::keys::key::LMOUSE;
+ 
++	/* Game2Earn : au doigt, la page montre un bouton « joueur suivant » ; pas de souris à expliquer. */
++	const bool au_doigt = g2e::jauges_de_la_page();
++
+ 	const auto instructions_text = 
++		au_doigt ? formatted_string() :
+ 		fmt("<<< ", white)
+ 		+ fmt(key_to_string_shortened(bound_left), white)
+ 		+ fmt("   (change player)   ", gray4)
+@@ -148,7 +153,7 @@ void arena_spectator_gui::draw_gui(
+ 		const auto nick_text_size = get_text_bbox(name_text);
+ 		const auto nick_size = vec2i(displayed_avatar_size.x + nick_text_size.x, larger_cell_h);
+ 
+-		return window_padding + vec2i(avatar_padding.x * 2 + std::max(nick_size.x, other_size.x), nick_size.y + cell_h * 2);
++		return window_padding + vec2i(avatar_padding.x * 2 + std::max(nick_size.x, other_size.x), nick_size.y + cell_h * (au_doigt && !last_man_standing ? 1 : 2));
+ 	}();
+ 
+ 	const auto window_bg_pos = vec2(s.x / 2 - predicted_size.x / 2, one_sixth_t - window_padding.y / 2);
+@@ -189,7 +194,7 @@ void arena_spectator_gui::draw_gui(
+ 	if (last_man_standing) {
+ 		draw_text_indicator_at(fmt("Last man standing!", orange), one_sixth_t + cell_h + larger_cell_h, rgba(200, 0, 0, 255));
+ 	}
+-	else if (num_conscious > 0) {
++	else if (num_conscious > 0 && !au_doigt) {
+ 		draw_text_indicator_at(instructions_text, one_sixth_t + cell_h + larger_cell_h, rgba(0, 0, 0, 150));
+ 	}
+ 
 diff --git a/src/view/viewables/streaming/viewables_streaming.cpp b/src/view/viewables/streaming/viewables_streaming.cpp
 index ce4dfae..2f024fd 100644
 --- a/src/view/viewables/streaming/viewables_streaming.cpp

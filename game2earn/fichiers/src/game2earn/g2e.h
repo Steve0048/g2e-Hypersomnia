@@ -80,6 +80,10 @@ namespace g2e {
 		double depuis = 0.0;
 		double vu = -100.0;
 
+		bool epuise() const {
+			return faits >= 12;
+		}
+
 		bool encore(const double maintenant) {
 			if (maintenant - vu > 1.0) {
 				depuis = maintenant;
