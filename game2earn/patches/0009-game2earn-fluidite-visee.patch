@@ -616,6 +616,114 @@ index 72dbe6d..f6caf98 100644
  			cmd.added_player = add_player_input {
  				get_integrated_player_id(),
  				integrated_client_vars.get_nickname(),
+diff --git a/src/augs/audio/sound_buffer.cpp b/src/augs/audio/sound_buffer.cpp
+index 66cab84..d94bdb1 100644
+--- a/src/augs/audio/sound_buffer.cpp
++++ b/src/augs/audio/sound_buffer.cpp
+@@ -17,6 +17,32 @@
+ 
+ #include "augs/string/string_templates.h"
+ 
++#if PLATFORM_WEB
++#include <emscripten.h>
++
++/*
++	Game2Earn : décoder tous les sons au lancement figeait la page trois secondes sur un ordinateur, bien plus sur un
++	téléphone. La page (g2e-chargement.js) les fait décoder d'avance par le navigateur, en parallèle et sans la figer ; on
++	prend ici le résultat. Rend la durée en secondes (0 : pas décodé, le jeu s'en charge), les canaux dans « canaux ».
++*/
++EM_JS(double, g2e_prendre_son, (const char* chemin, const unsigned id, int* canaux), {
++	if (typeof g2e_sons_decodes === "undefined" || typeof AL === "undefined") return 0;
++	var cle = UTF8ToString(chemin);
++	while (cle[0] === "/" || cle[0] === ".") cle = cle.slice(1);
++	var son = g2e_sons_decodes.get(cle);
++	var tampon = AL.buffers[id];
++	if (!son || !tampon) return 0;
++	g2e_sons_decodes.delete(cle);
++	tampon.bytesPerSample = 2;
++	tampon.channels = son.numberOfChannels;
++	tampon.length = son.length;
++	tampon.frequency = son.sampleRate;
++	tampon.audioBuf = son;
++	HEAP32[canaux >> 2] = son.numberOfChannels;
++	return son.duration;
++});
++#endif
++
+ #define TRACE_CONSTRUCTORS_DESTRUCTORS 0
+ 
+ #if TRACE_CONSTRUCTORS_DESTRUCTORS
+@@ -67,6 +93,42 @@ namespace augs {
+ 
+ 	single_sound_buffer::single_sound_buffer(const sound_data& data) : single_sound_buffer(data, sound_buffer_loading_settings()) {}
+ 
++	single_sound_buffer::single_sound_buffer(const path_type& path, const sound_buffer_loading_settings) {
++#if PLATFORM_WEB
++		if (take_from_page(path)) {
++			return;
++		}
++#endif
++
++		try {
++			set_data(sound_data(path));
++		}
++		catch (...) {
++			destroy();
++			throw;
++		}
++	}
++
++#if PLATFORM_WEB
++	bool single_sound_buffer::take_from_page(const path_type& path) {
++		auto lock = std::scoped_lock(al_buffer_mutex);
++
++		AL_CHECK(alGenBuffers(1, &id));
++		initialized = true;
++
++		int channels = 0;
++		const auto seconds = g2e_prendre_son(path.string().c_str(), id, &channels);
++
++		if (seconds <= 0.0) {
++			return false;
++		}
++
++		meta.computed_length_in_seconds = seconds;
++		meta.channels = channels;
++		return true;
++	}
++#endif
++
+ 	single_sound_buffer::~single_sound_buffer() {
+ 		destroy();
+ 	}
+diff --git a/src/augs/audio/sound_buffer.h b/src/augs/audio/sound_buffer.h
+index 30eac7c..68b340f 100644
+--- a/src/augs/audio/sound_buffer.h
++++ b/src/augs/audio/sound_buffer.h
+@@ -4,6 +4,7 @@
+ #include <optional>
+ 
+ #include "augs/audio/sound_buffer_structs.h"
++#include "augs/filesystem/path.h"
+ 
+ using ALuint = unsigned int;
+ using ALenum = int;
+@@ -19,11 +20,15 @@ namespace augs {
+ 		bool initialized = false;
+ 		
+ 		void set_data(const sound_data&);
++#if PLATFORM_WEB
++		bool take_from_page(const path_type&);
++#endif
+ 		void destroy();
+ 
+ 	public:
+ 		single_sound_buffer(const sound_data&);
+ 		single_sound_buffer(const sound_data&, sound_buffer_loading_settings);
++		single_sound_buffer(const path_type&, sound_buffer_loading_settings);
+ 
+ 		~single_sound_buffer();
+ 
 diff --git a/src/augs/misc/measurements.h b/src/augs/misc/measurements.h
 index 3923977..8d016a9 100644
 --- a/src/augs/misc/measurements.h
@@ -648,6 +756,23 @@ index 3923977..8d016a9 100644
  			measure(tm.get<std::chrono::seconds>());
  		}
  	};
+diff --git a/src/augs/texture_atlas/bake_fresh_atlas.cpp b/src/augs/texture_atlas/bake_fresh_atlas.cpp
+index 8ef7b90..6bee138 100644
+--- a/src/augs/texture_atlas/bake_fresh_atlas.cpp
++++ b/src/augs/texture_atlas/bake_fresh_atlas.cpp
+@@ -176,7 +176,12 @@ void bake_fresh_atlas(
+ 			rects_for_packer,
+ 			make_finder_input(
+ 				max_size,
++#if PLATFORM_WEB
++				/* Game2Earn : chercher la taille au pixel près prenait une demi-seconde ; à 64 pixels près, bien moins. */
++				64,
++#else
+ 				1,
++#endif
+ 				[](auto){ return rectpack2D::callback_result::CONTINUE_PACKING; },
+ 				[](const auto& r){ LOG("ERROR: (%x;%x;%x;%x) didn't fit into atlas.", r.x, r.y, r.w, r.h); return rectpack2D::callback_result::ABORT_PACKING; },
+ 				flipping_option::ENABLED
 diff --git a/src/augs/window_framework/window_sdl2.cpp b/src/augs/window_framework/window_sdl2.cpp
 index 1ad3981..f975426 100644
 --- a/src/augs/window_framework/window_sdl2.cpp
@@ -727,7 +852,7 @@ index e7b49aa..cbb3b46 100644
  	b2BlockAllocator& migrated_allocator = migrated_b2World.m_blockAllocator;
  
 diff --git a/src/game/modes/arena_mode.cpp b/src/game/modes/arena_mode.cpp
-index d19bbd7..f27fbe2 100644
+index d19bbd7..17d14fd 100644
 --- a/src/game/modes/arena_mode.cpp
 +++ b/src/game/modes/arena_mode.cpp
 @@ -48,6 +48,7 @@ extern void yojimbo_random_bytes(uint8_t* data, int bytes);
@@ -738,7 +863,17 @@ index d19bbd7..f27fbe2 100644
  #include "game/modes/mode_commands/translate_game_commands.h"
  #include "test_scenes/test_scene_flavour_ids.h"
  #include "test_scenes/test_scene_flavours.h"
-@@ -1638,33 +1639,33 @@ void arena_mode::count_knockout(const logic_step step, const input_type in, cons
+@@ -83,6 +84,9 @@ using const_input_type = arena_mode::const_input;
+ #include "game/modes/arena_mode_casual_levels.hpp"
+ #include "game/modes/logic_speed.h"
+ #include "game/modes/zoom_override.h"
++#if PLATFORM_WEB
++#include "game2earn/g2e.h"
++#endif
+ 
+ int arena_mode_player_stats::calc_score() const {
+ 	return 
+@@ -1638,33 +1642,33 @@ void arena_mode::count_knockout(const logic_step step, const input_type in, cons
  					auto preffix = std::string("");
  
  					if (ko.origin.circumstances.headshot) {
@@ -778,7 +913,7 @@ index d19bbd7..f27fbe2 100644
  						}
  					}
  				}
-@@ -1681,7 +1682,7 @@ void arena_mode::count_knockout(const logic_step step, const input_type in, cons
+@@ -1681,7 +1685,7 @@ void arena_mode::count_knockout(const logic_step step, const input_type in, cons
  
  		if (!had_first_blood) {
  			play_sound_for(in, step, battle_event::FIRST_BLOOD, never_predictable_v);
@@ -787,7 +922,7 @@ index d19bbd7..f27fbe2 100644
  
  			had_first_blood = true;
  		}
-@@ -1743,7 +1744,7 @@ void arena_mode::count_knockout(const logic_step step, const input_type in, cons
+@@ -1743,7 +1747,7 @@ void arena_mode::count_knockout(const logic_step step, const input_type in, cons
  					play_faction_sound_for(in, step, battle_event::ONE_VERSUS_MANY, victim_faction, never_predictable_v);
  
  					if (victim_faction_id.has_value()) {
@@ -796,7 +931,7 @@ index d19bbd7..f27fbe2 100644
  					}
  				}
  				else if (any_enemy_has_nonzero) {
-@@ -1767,7 +1768,7 @@ void arena_mode::count_knockout(const logic_step step, const input_type in, cons
+@@ -1767,7 +1771,7 @@ void arena_mode::count_knockout(const logic_step step, const input_type in, cons
  							return "lightred";
  						};
  
@@ -805,6 +940,49 @@ index d19bbd7..f27fbe2 100644
  
  					}
  				}
+@@ -3410,12 +3414,41 @@ void arena_mode::spawn_and_kick_bots(const input_type in, const logic_step step)
+ 		}
+ 	};
+ 
++	/*
++		Game2Earn : à l'entraînement, l'adversaire est Herno, la mascotte. À plusieurs, son clone joue en face et sa bande
++		prend les autres places.
++	*/
++	auto pick_training_name = [&]([[maybe_unused]] const faction_type faction) -> client_nickname_type {
++#if PLATFORM_WEB
++		const auto& e = g2e::etat();
++
++		if (g2e::actif() && e.bots_par_camp > 0) {
++			const auto own_faction = e.camp == "resistance" ? faction_type::RESISTANCE : faction_type::METROPOLIS;
++			const auto herno = client_nickname_type(e.bots_par_camp == 1 ? "Herno" : "Herno clone");
++
++			if (faction != own_faction && find_player_by(herno) == nullptr) {
++				return herno;
++			}
++
++			for (const auto* const nom : { "Herno's friend", "Herno's buddy", "Herno's neighbor", "Herno's cousin", "Herno's fan", "Herno's rival" }) {
++				const auto candidate = client_nickname_type(g2e::tr(nom));
++
++				if (find_player_by(candidate) == nullptr) {
++					return candidate;
++				}
++			}
++		}
++#endif
++
++		return pick_free_bot_name();
++	};
++
+ 	p.for_each([&](const faction_type faction) {
+ 		auto current = current_num_bots[faction];
+ 		auto requested = requested_bots[faction];
+ 
+ 		while (current < requested) {
+-			const auto new_id = add_bot_player(in, pick_free_bot_name());
++			const auto new_id = add_bot_player(in, pick_training_name(faction));
+ 			choose_faction(in, new_id, faction);
+ 			++current;
+ 		}
 diff --git a/src/make_canon_config.hpp b/src/make_canon_config.hpp
 index 224cbbc..713c98c 100644
 --- a/src/make_canon_config.hpp
@@ -1294,10 +1472,17 @@ index 3671309..c7e266c 100644
  
  	current_menu = next_requested_menu;
 diff --git a/src/view/mode_gui/arena/arena_context_tip.h b/src/view/mode_gui/arena/arena_context_tip.h
-index d57fa8a..f880311 100644
+index d57fa8a..70fd6e2 100644
 --- a/src/view/mode_gui/arena/arena_context_tip.h
 +++ b/src/view/mode_gui/arena/arena_context_tip.h
-@@ -10,6 +10,10 @@
+@@ -1,5 +1,6 @@
+ #pragma once
+ #include <cstddef>
++#include <string_view>
+ #include "game/detail/buy_area_in_range.h"
+ #include "game/detail/bombsite_in_range.h"
+ #include "game/detail/entity_handle_mixins/for_each_slot_and_item.hpp"
+@@ -10,6 +11,10 @@
  #include "view/mode_gui/arena/on_first_touching_portal.hpp"
  #include "game/detail/explosive/like_explosive.h"
  #include "game/enums/adverse_element_type.h"
@@ -1308,7 +1493,7 @@ index d57fa8a..f880311 100644
  #if PLATFORM_WEB
  #include <emscripten.h>
  #endif
-@@ -74,13 +78,30 @@ inline void draw_context_tip(
+@@ -74,13 +79,30 @@ inline void draw_context_tip(
  				if (i == 0) {
  					g.en_main = genre;
  				}
@@ -1339,7 +1524,98 @@ index d57fa8a..f880311 100644
  		viewed_character.for_each_contained_item_recursive(
  			[&](const auto& item) {
  				const auto genre = genre_de(item);
-@@ -283,7 +304,8 @@ inline void draw_context_tip(
+@@ -184,15 +206,86 @@ inline void draw_context_tip(
+ 		return result;
+ 	};
+ 
+-	const auto final_pos = vec2i(screen_size.x / 2, settings.tip_offset_mult * screen_size.y);
+-	const auto line_height = font.metrics.get_height();
++	const auto line_height = static_cast<int>(font.metrics.get_height());
++
++	const auto final_pos = [&]() {
++		auto pos = vec2i(screen_size.x / 2, settings.tip_offset_mult * screen_size.y);
++
++		/*
++			Game2Earn : au doigt, les consignes du tutoriel vont tout en haut, entre la mini-carte et les boutons. Elles
++			tiennent sur plusieurs lignes sans cacher le personnage ni le réticule.
++		*/
++		if constexpr(std::is_same_v<M, test_mode>) {
++			if (g2e::etat().doigt) {
++				pos.y = line_height / 2 + 28;
++			}
++		}
++
++		return pos;
++	}();
+ 	const auto& cfg = config.arena_mode_gui.scoreboard_settings;
+ 	auto border_color = cfg.border_color;
+ 
+ 	std::vector<formatted_string> lines;
+ 
+-	auto do_line = [&](auto with_text) {
+-		lines.emplace_back(std::move(with_text));
++	/*
++		Game2Earn : le jeu d'origine n'écrit une consigne que sur une ligne, qui débordait des écrans étroits (et le français
++		est plus long que l'anglais). Au-delà de la largeur permise, on la coupe entre deux mots, en lignes de longueurs
++		proches.
++	*/
++	const auto max_line_width = static_cast<int>(screen_size.x * (g2e::etat().doigt ? 0.48f : 0.8f));
++
++	auto do_line = [&](const formatted_string& with_text) {
++		const auto full_width = static_cast<int>(get_text_bbox(with_text).x);
++
++		if (full_width <= max_line_width || max_line_width <= 0) {
++			lines.emplace_back(with_text);
++			return;
++		}
++
++		const auto num_lines = full_width / max_line_width + 1;
++		const auto target_width = std::min(max_line_width, full_width / num_lines + line_height * 2);
++
++		formatted_string line;
++		formatted_string word;
++
++		auto flush_word = [&]() {
++			if (word.empty()) {
++				return;
++			}
++
++			if (!line.empty() && get_text_bbox(line + word).x > target_width) {
++				lines.emplace_back(line);
++				line.clear();
++			}
++
++			line += word;
++			word.clear();
++		};
++
++		for (const auto& c : with_text) {
++			if (c.utf_unit == ' ') {
++				/* Pas de coupure devant « : », « ; », « ! » ni « ? » : leur espace reste collée au mot. */
++				const auto next = std::addressof(c) + 1;
++				const bool before_punctuation = next != with_text.data() + with_text.size() && std::string_view(":;!?").find(next->utf_unit) != std::string_view::npos;
++
++				if (!before_punctuation) {
++					flush_word();
++
++					if (line.empty()) {
++						continue;
++					}
++				}
++			}
++
++			word.push_back(c);
++		}
++
++		flush_word();
++
++		if (!line.empty()) {
++			lines.emplace_back(line);
++		}
+ 	};
+ 
+ 	auto draw_everything = [&]() {
+@@ -283,7 +376,8 @@ inline void draw_context_tip(
  
  		if (current_faction == faction_type::SPECTATOR) {
  			if (const bool can_change_teams = typed_mode.team_choice_allowed(mode_input)) {
@@ -1349,7 +1625,7 @@ index d57fa8a..f880311 100644
  					return do_text("You are a Spectator. Press {CHOOSE_TEAM} to change teams.");
  				}
  			}
-@@ -464,6 +486,10 @@ inline void draw_context_tip(
+@@ -464,6 +558,10 @@ inline void draw_context_tip(
  			if (mode_input.rules.has_economy()) {
  				if (::buy_area_in_range(viewed_character) && !buy_menu_opened) {
  					if (typed_mode.get_buy_seconds_left(mode_input) <= 0.f) {
@@ -1815,7 +2091,7 @@ index c2e337c..167be7c 100644
  			visibility_system().calc_visibility(cosm, request, fow_response);
  			vis_response_to_triangles(fow_response, fow_triangles, white, request.eye_transform.pos);
 diff --git a/src/view/viewables/streaming/viewables_streaming.cpp b/src/view/viewables/streaming/viewables_streaming.cpp
-index ce4dfae..fcd2fd3 100644
+index ce4dfae..74666fb 100644
 --- a/src/view/viewables/streaming/viewables_streaming.cpp
 +++ b/src/view/viewables/streaming/viewables_streaming.cpp
 @@ -21,6 +21,7 @@
@@ -1880,7 +2156,17 @@ index ce4dfae..fcd2fd3 100644
  				new_atlas_required = true;
  			}
  
-@@ -287,7 +308,7 @@ void viewables_streaming::load_all(const viewables_load_input in) {
+@@ -262,7 +283,8 @@ void viewables_streaming::load_all(const viewables_load_input in) {
+ 					web_sdk_loading_start();
+ 					auto scoped_stop = augs::scope_guard([]() { web_sdk_loading_stop(); });
+ 
+-					if (!rescan_for_modified_images) {
++					/* Game2Earn : dans la plateforme, les images du jeu ne changent pas en cours de route : dates inutiles. */
++					if (!rescan_for_modified_images && !g2e::actif()) {
+ 						/* 
+ 							The request was not due to source image modification, 
+ 							so we have yet to re-scan the modified times. 
+@@ -287,7 +309,7 @@ void viewables_streaming::load_all(const viewables_load_input in) {
  
  	/* Sounds pass */
  

@@ -164,7 +164,7 @@ function g2e_ecrire_cle(cle) {
 function g2e_ecrire_session(session, table) {
   try {
     var lignes = ["actif=1", "contexte=" + (session.contexte || ""), "langue=" + session.langue, "barre=1"];
-    if (session.bots) lignes.push("camp=metropolis");
+    if (session.bots) lignes.push("camp=metropolis", "bots=" + session.bots.taille);
     // Au doigt : les jauges sont dans la page, sous la mini-carte ; à la souris, les boutons du menu sont en haut à droite.
     var doigt = typeof g2e_ecran_tactile === "function" && g2e_ecran_tactile();
     if (doigt) lignes.push("doigt=1");
@@ -290,8 +290,17 @@ function g2e_lancer(argument) {
   if (g2e_etat.lance) return;
   g2e_etat.lance = true;
   g2e_message("");
-  g2e_attente(g2e_etat.contexte === "defi" ? g2e_dit("Entrée dans le match", "Joining the match") : g2e_dit("Préparation du terrain", "Preparing the field"));
-  console.log("Game2Earn : démarrage du jeu sur " + argument);
+  g2e_chargement_montrer(g2e_etat.contexte === "defi" ? "defi" : g2e_etat.bots ? "bots" : "apprendre", g2e_etat.bots);
+  // Le moteur bloque la page plusieurs secondes : l'écran de chargement doit être affiché, et les sons prêts, avant.
+  Promise.all([g2e_chargement_pret(), g2e_attendre_sons(g2e_etat.bots && g2e_etat.bots.carte)]).then(function () { g2e_lancer_moteur(argument); });
+}
+
+function g2e_lancer_moteur(argument) {
+  console.log("Game2Earn : démarrage du jeu sur " + argument + ", " + g2e_sons_decodes.size + " sons déjà décodés");
+  // Le jeu cherche beaucoup de fichiers facultatifs : chaque absence fabriquait une erreur et sa pile d'appels.
+  var pile = Error.stackTraceLimit;
+  Error.stackTraceLimit = 0;
+  setTimeout(function () { Error.stackTraceLimit = pile; }, 20000);
   // La fonction globale d'Emscripten : lire Module.callMain quand elle n'est pas exportée arrête le moteur (garde-fou).
   if (typeof callMain === "function") {
     g2e_alleger_son();
@@ -301,6 +310,7 @@ function g2e_lancer(argument) {
       g2e_debloquer_son();
       // Commandes tactiles et manette (g2e-tactile.js).
       if (typeof g2e_tactile_demarrer === "function") g2e_tactile_demarrer(g2e_etat.module || Module);
+      g2e_chargement_suivre();
     }
   } else console.error("Game2Earn : callMain introuvable, le jeu ne peut pas démarrer");
 }
@@ -475,6 +485,8 @@ function g2e_preparer_module(Module) {
   Module.onRuntimeInitialized = function () {
     g2e_figer_dates();
     g2e_moteur_pret();
+    // Après l'affichage de l'écran de choix.
+    setTimeout(g2e_preparer_sons, 60);
   };
   // Dans le cadre de la plateforme, la page ne change pas d'adresse (le jeu le ferait pour ses propres liens).
   Module.setBrowserLocation = function () {};

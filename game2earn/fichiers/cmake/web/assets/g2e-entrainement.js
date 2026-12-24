@@ -1,4 +1,4 @@
-// Game2Earn : l'écran de l'entraînement. Le joueur choisit une partie contre des bots (carte et format), jouée sur son
+// Game2Earn : l'écran de l'entraînement. Le joueur choisit une partie contre Herno et sa bande (carte et format), jouée sur son
 // appareil et sans connexion, ou le tutoriel du jeu. Son dernier choix est gardé sur l'appareil.
 // Le niveau des bots se règle tout seul : il monte après une victoire et descend après une défaite.
 
@@ -52,6 +52,8 @@ function g2e_choisir_entrainement(suite) {
     "#g2e-choix .actions{display:grid;grid-template-columns:1fr 1.5fr;gap:10px}",
     "#g2e-choix button{height:50px;border-radius:15px;font:700 15px system-ui,sans-serif;color:#eef4ff;cursor:pointer;touch-action:manipulation;border:1px solid rgba(170,196,245,.26);background:linear-gradient(180deg,rgba(60,80,122,.75),rgba(28,38,66,.85));box-shadow:inset 0 1px 0 rgba(255,255,255,.14)}",
     "#g2e-choix button.jouer{color:#fff;border-color:rgba(255,190,180,.5);background:linear-gradient(180deg,#f2604f,#bf2c2a);box-shadow:inset 0 1px 0 rgba(255,255,255,.35),0 6px 18px rgba(190,40,40,.35)}",
+    "#g2e-choix button.jouer{display:flex;align-items:center;justify-content:center;gap:9px;border-color:rgba(255,205,150,.55);background:linear-gradient(180deg,#ff8f3a,#e2560f);box-shadow:inset 0 1px 0 rgba(255,255,255,.4),0 6px 18px rgba(226,86,15,.35)}",
+    "#g2e-choix button.jouer img{width:34px;height:34px;margin:-4px 0}",
     "#g2e-choix button:active{transform:translateY(1px)}",
     "@media (max-height:380px){#g2e-choix form{gap:9px}#g2e-choix h1{font-size:18px}#g2e-choix button{height:44px}#g2e-choix legend{margin-bottom:4px}#g2e-choix .segments span{padding:8px 4px}}",
   ].join("");
@@ -72,14 +74,14 @@ function g2e_choisir_entrainement(suite) {
     carte("de_cyberaqua", "Cyberaqua", g2e_dit("Grande, plus tactique", "Large, more tactical")) + "</div></fieldset>" +
     "<fieldset><legend>" + g2e_dit("Format", "Format") + '</legend><div class="segments">' +
     segment("taille", 1, g2e_dit("1 contre 1", "1 vs 1")) + segment("taille", 2, g2e_dit("2 contre 2", "2 vs 2")) + segment("taille", 3, g2e_dit("3 contre 3", "3 vs 3")) + "</div></fieldset>" +
-    '<div class="actions"><button type="button" class="apprendre">' + g2e_dit("Apprendre à jouer", "Learn to play") + '</button><button type="button" class="jouer">' + g2e_dit("Jouer contre les bots", "Play against bots") + "</button></div></form>";
+    '<div class="actions"><button type="button" class="apprendre">' + g2e_dit("Apprendre à jouer", "Learn to play") + '</button><button type="button" class="jouer">' + '<img src="assets/g2e-herno/tete.webp" alt="" draggable="false">' + g2e_dit("Jouer contre Herno", "Play against Herno") + "</button></div></form>";
   document.body.appendChild(el);
 
   var form = el.querySelector("form");
   var finir = function (resultat) {
-    el.remove();
-    style.remove();
     suite(resultat);
+    // L'écran de chargement est déjà par-dessus : pas de noir entre les deux.
+    requestAnimationFrame(function () { el.remove(); style.remove(); });
   };
   el.querySelector("button.apprendre").addEventListener("click", function () { finir({ apprendre: true }); });
   // Un clic, et pas l'envoi du formulaire : le cadre de la plateforme (sandbox) interdit d'envoyer un formulaire.

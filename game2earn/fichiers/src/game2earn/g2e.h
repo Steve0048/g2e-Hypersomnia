@@ -4,7 +4,8 @@
 
 	Avant le démarrage du jeu, la page (cmake/web/assets/g2e-plateforme.js) écrit :
 	  /g2e/session.txt    lignes « clé=valeur » : actif, contexte (entrainement, defi, tournoi), langue, mot_de_passe,
-	                      camp (metropolis ou resistance : entrer directement dans ce camp, contre les bots), barre (la page
+	                      camp (metropolis ou resistance : entrer directement dans ce camp, contre les bots), bots (joueurs
+	                      par camp à l'entraînement : seul en face, le bot s'appelle Herno), barre (la page
 	                      affiche le temps et le score), doigt (elle affiche aussi l'argent et les jauges), haut (la place
 	                      qu'elle prend en haut, en pixels) ;
 	  /g2e/traduction.txt paires de lignes : le texte anglais du jeu, puis sa traduction (« \n » écrit « \\n »).
@@ -44,6 +45,7 @@ namespace g2e {
 		std::string langue = "en";
 		std::string mot_de_passe;
 		std::string camp;
+		int bots_par_camp = 0;
 		bool barre = false;
 		bool doigt = false;
 		int haut = 0;
@@ -126,6 +128,7 @@ namespace g2e {
 
 			if (cle == "actif") e.actif = valeur == "1";
 			else if (cle == "contexte") e.contexte = valeur;
+			else if (cle == "bots") e.bots_par_camp = std::atoi(valeur.c_str());
 			else if (cle == "langue") e.langue = valeur;
 			else if (cle == "mot_de_passe") e.mot_de_passe = valeur;
 			else if (cle == "camp") e.camp = valeur;

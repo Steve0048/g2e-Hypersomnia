@@ -221,6 +221,12 @@ function g2e_barre_lire() {
   if (typeof g2e_suivre_match === "function") g2e_suivre_match(g2e_barre.etat);
 }
 
+// À l'entraînement, les bots sont Herno, son clone et sa bande.
+function g2e_tete_bot(nom) {
+  if (!/Herno/.test(nom)) return "";
+  return "assets/g2e-herno/" + (nom === "Herno" ? "tete" : nom === "Herno clone" ? "tete-clone" : nom.length % 2 ? "ami" : "ami-2") + ".webp";
+}
+
 function g2e_minutes(s) {
   return Math.floor(s / 60) + ":" + String(s % 60).padStart(2, "0");
 }
@@ -252,7 +258,7 @@ function g2e_barre_montrer() {
       c.niveau.textContent = f && f.niveau ? f.niveau : "";
       if (j.bot) { if (!c.initiale.firstElementChild) c.initiale.innerHTML = g2e_barre_icone("bot"); }
       else c.initiale.textContent = nom.slice(0, 1).toUpperCase();
-      var avatar = (f && f.avatar) || "";
+      var avatar = (f && f.avatar) || (j.bot ? g2e_tete_bot(j.pseudo) : "");
       if (avatar && c.image.getAttribute("src") !== avatar) { c.image.src = avatar; c.image.hidden = false; }
       if (!avatar) c.image.hidden = true;
       c.racine.classList.toggle("mort", !j.vivant);
