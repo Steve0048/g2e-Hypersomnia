@@ -70,6 +70,38 @@ namespace g2e {
 		return resultat;
 	}
 
+	/*
+		Dans un défi, on revient seul dans le match : appelé à chaque image où le jeu montre un échec de connexion, vrai
+		quand il faut réessayer (après deux secondes, douze fois de suite au plus). Une partie en cours remet à zéro.
+	*/
+
+	struct reessais_type {
+		int faits = 0;
+		double depuis = 0.0;
+		double vu = -100.0;
+
+		bool encore(const double maintenant) {
+			if (maintenant - vu > 1.0) {
+				depuis = maintenant;
+			}
+
+			vu = maintenant;
+
+			if (faits >= 12 || maintenant - depuis < 2.0) {
+				return false;
+			}
+
+			++faits;
+			vu = -100.0;
+			return true;
+		}
+	};
+
+	inline reessais_type& reessais() {
+		static reessais_type r;
+		return r;
+	}
+
 	inline etat_type charger() {
 		etat_type e;
 
@@ -231,6 +263,10 @@ namespace g2e {
 	/* Le jeu tourne-t-il dans Game2Earn ? */
 	inline bool actif() {
 		return etat().actif;
+	}
+
+	inline bool defi() {
+		return etat().actif && etat().contexte == "defi";
 	}
 
 	inline bool entrainement() {

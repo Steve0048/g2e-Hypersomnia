@@ -83,8 +83,20 @@ index 5d315df..8e40260 100644
  		if (handle) {
  			if (const auto crosshair_motion = mapped_or_nullptr(motions, motion_type)) {
  				if (const auto crosshair = handle.find_crosshair()) {
+diff --git a/src/application/network/client_adapter.h b/src/application/network/client_adapter.h
+index 2993e64..3d1232c 100644
+--- a/src/application/network/client_adapter.h
++++ b/src/application/network/client_adapter.h
+@@ -123,6 +123,7 @@ public:
+ 	void disconnect();
+ 
+ 	void set(augs::maybe_network_simulator);
++	void set_time(net_time_t);
+ 	network_info get_network_info() const;
+ 
+ 	const netcode_socket_t* find_underlying_socket() const;
 diff --git a/src/application/network/network_adapters.cpp b/src/application/network/network_adapters.cpp
-index e0d51f8..1cea4f9 100644
+index e0d51f8..d81d688 100644
 --- a/src/application/network/network_adapters.cpp
 +++ b/src/application/network/network_adapters.cpp
 @@ -14,6 +14,7 @@
@@ -106,6 +118,17 @@ index e0d51f8..1cea4f9 100644
  
  	LOG("Starting yojimbo::Server with %x connections for %x slots.", netcode_slots, std::max(1, slots));
  	server.Start(netcode_slots);
+@@ -975,6 +978,10 @@ bool client_adapter::has_connection_failed() const {
+ 	return client.ConnectionFailed();
+ }
+ 
++void client_adapter::set_time(const net_time_t t) {
++	client.AdvanceTime(t);
++}
++
+ void client_adapter::set(augs::maybe_network_simulator s) {
+ 	/*
+ 		yojimbo only has a network simulator while connecting or connected,
 diff --git a/src/application/network/simulation_receiver.h b/src/application/network/simulation_receiver.h
 index 8ac5872..34052a3 100644
 --- a/src/application/network/simulation_receiver.h
@@ -217,6 +240,55 @@ index 8ac5872..34052a3 100644
  		}
  #else
  		(void)settings;
+diff --git a/src/application/setups/client/client_setup.cpp b/src/application/setups/client/client_setup.cpp
+index 661a3bc..932f601 100644
+--- a/src/application/setups/client/client_setup.cpp
++++ b/src/application/setups/client/client_setup.cpp
+@@ -61,6 +61,7 @@
+ #include "augs/templates/main_thread_queue.h"
+ 
+ #include "augs/persistent_filesystem.h"
++#include "game2earn/g2e.h"
+ 
+ #if BUILD_WEBRTC
+ 
+@@ -942,6 +943,14 @@ std::string client_setup::get_browser_location() const {
+ void client_setup::connect() {
+ 	connect_called = true;
+ 
++	/*
++		Game2Earn : la négociation WebRTC et le chargement du jeu peuvent prendre plus que les cinq secondes accordées à
++		la connexion. L'attente se compte à partir d'ici, sinon un appareil lent abandonne avant d'avoir essayé.
++	*/
++
++	client_time = get_current_time();
++	adapter->set_time(client_time);
++
+ 	augs::network::enable_detailed_logs(true);
+ 
+ 	auto connect_identity = client_connect_identity();
+@@ -2071,6 +2080,10 @@ custom_imgui_result client_setup::perform_custom_imgui(
+ 			text("\n");
+ 			ImGui::Separator();
+ 
++			if (g2e::defi() && g2e::reessais().encore(get_current_time())) {
++				return custom_imgui_result::RETRY;
++			}
++
+ 			if (ImGui::Button("Retry")) {
+ 				return custom_imgui_result::RETRY;
+ 			}
+@@ -2251,6 +2264,10 @@ custom_imgui_result client_setup::perform_custom_imgui(
+ 				*/
+ 
+ 				if (!failed_on_list_key()) {
++					if (g2e::defi() && g2e::reessais().encore(get_current_time())) {
++						return custom_imgui_result::RETRY;
++					}
++
+ 					if (ImGui::Button("Retry")) {
+ 						return custom_imgui_result::RETRY;
+ 					}
 diff --git a/src/application/setups/server/server_setup.cpp b/src/application/setups/server/server_setup.cpp
 index 72dbe6d..f6caf98 100644
 --- a/src/application/setups/server/server_setup.cpp
@@ -446,7 +518,7 @@ index 920f97f..d9f44a6 100644
  			if (prediction.play_unpredictable) {
  				draw_scoreboard();
 diff --git a/src/work.cpp b/src/work.cpp
-index a48a5ce..2d9faed 100644
+index a48a5ce..3ce35a2 100644
 --- a/src/work.cpp
 +++ b/src/work.cpp
 @@ -82,6 +82,9 @@
@@ -541,3 +613,14 @@ index a48a5ce..2d9faed 100644
  		setup.control(result.motions);
  		setup.control(result.intents);
  
+@@ -7095,6 +7147,10 @@ work_result work(
+ 
+ 				g2e::en_jeu() = in_direct_gameplay;
+ 
++				if (in_direct_gameplay) {
++					g2e::reessais().faits = 0;
++				}
++
+ 				/*
+ 					Top-level events, higher than IMGUI.
+ 				*/

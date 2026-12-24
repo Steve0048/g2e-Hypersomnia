@@ -291,6 +291,10 @@ function g2e_lancer(argument) {
 
 // Démarrer dans Game2Earn : la session et la configuration écrites, puis le jeu lancé sur son entrée.
 function g2e_demarrer_dans_la_plateforme(langue, session, argument) {
+  // Rien ne se garde sur l'appareil dans la plateforme : l'avertissement du jeu sur son stockage n'a pas lieu d'être.
+  var sansAvis = document.createElement("style");
+  sansAvis.textContent = "#storage-notice{display:none}";
+  document.head.appendChild(sansAvis);
   session.langue = langue;
   g2e_etat.contexte = session.contexte;
   g2e_etat.bots = session.bots || null;
