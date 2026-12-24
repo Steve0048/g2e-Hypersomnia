@@ -5,12 +5,15 @@
 	Avant le démarrage du jeu, la page (cmake/web/assets/g2e-plateforme.js) écrit :
 	  /g2e/session.txt    lignes « clé=valeur » : actif, contexte (entrainement, defi, tournoi), langue, mot_de_passe,
 	                      camp (metropolis ou resistance : entrer directement dans ce camp, contre les bots), barre (la page
-	                      affiche le temps et le score) ;
+	                      affiche le temps et le score), doigt (elle affiche aussi l'argent et les jauges), haut (la place
+	                      qu'elle prend en haut, en pixels) ;
 	  /g2e/traduction.txt paires de lignes : le texte anglais du jeu, puis sa traduction (« \n » écrit « \\n »).
 
 	Sans ces fichiers (jeu hors de la plateforme, serveur), rien ne change : actif() est faux et tr() rend le texte tel quel.
 */
+#include <algorithm>
 #include <cstddef>
+#include <cstdlib>
 #include <fstream>
 #include <functional>
 #include <string>
@@ -42,6 +45,8 @@ namespace g2e {
 		std::string mot_de_passe;
 		std::string camp;
 		bool barre = false;
+		bool doigt = false;
+		int haut = 0;
 		table_type traductions;
 	};
 
@@ -89,6 +94,8 @@ namespace g2e {
 			else if (cle == "mot_de_passe") e.mot_de_passe = valeur;
 			else if (cle == "camp") e.camp = valeur;
 			else if (cle == "barre") e.barre = valeur == "1";
+			else if (cle == "doigt") e.doigt = valeur == "1";
+			else if (cle == "haut") e.haut = std::atoi(valeur.c_str());
 		}
 
 		if (e.actif) {
@@ -169,6 +176,8 @@ namespace g2e {
 		bool couteaux = false;
 		int armes = 0;
 		bool automatique = false;
+		bool deux_mains = false;
+		int sorts = 0;
 		int sante = 0;
 		int energie = 0;
 		int endurance = 0;
@@ -231,6 +240,16 @@ namespace g2e {
 	/* La page affiche elle-même le temps et le score, dans sa barre. */
 	inline bool barre_de_la_page() {
 		return etat().actif && etat().barre;
+	}
+
+	/* Au doigt, la page affiche l'argent et les jauges, hors des pouces. */
+	inline bool jauges_de_la_page() {
+		return etat().actif && etat().doigt;
+	}
+
+	/* La place prise en haut de l'écran par la page (pixels de l'image), au-dessus de la liste des éliminations. */
+	inline int haut_de_la_page() {
+		return etat().actif ? std::clamp(etat().haut, 0, 400) : 0;
 	}
 
 	inline std::string tr(const std::string& texte) {

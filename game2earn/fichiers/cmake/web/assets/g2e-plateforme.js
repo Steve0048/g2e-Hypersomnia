@@ -3,7 +3,8 @@
 // 1. La page télécharge le moteur et les données, installe le cache préparé (g2e-cache.js), fige les dates : le moteur
 //    est prêt, mais le jeu ne démarre pas encore (noInitialRun). On prévient la plateforme : « pret ».
 // 2. Au départ donné par la plateforme (« demarrer »), le jeu démarre avec la bonne entrée :
-//    - entraînement : le tutoriel du jeu (/tutorial) ;
+//    - entraînement : au choix du joueur (g2e-entrainement.js), une partie contre des bots, calculée sur l'appareil
+//      (/host), ou le tutoriel du jeu (/tutorial) ;
 //    - défi : directement le serveur du match (/game/<adresse>:8412), avec le pseudo et le mot de passe du joueur.
 //    Avant le démarrage, la session est écrite pour le moteur (src/game2earn/g2e.h) : contexte, langue de la
 //    plateforme (français par défaut), mot de passe, et la table de traduction de cette langue.
@@ -11,7 +12,7 @@
 //
 // Le SDK (g2e-sdk.js) est un module ES : il est chargé par import() depuis ce script classique.
 
-var g2e_etat = { moteurPret: false, sdk: null, lance: false, attenteDepart: null, contexte: "", traductions: {}, module: null };
+var g2e_etat = { moteurPret: false, sdk: null, lance: false, attenteDepart: null, contexte: "", langue: "fr", traductions: {}, module: null };
 
 // La table de la langue par défaut se télécharge pendant le chargement du jeu.
 var G2E_LANGUE_DEFAUT = "fr";
@@ -52,24 +53,86 @@ function g2e_ligne(texte) {
   return String(texte).replace(/\\/g, "\\\\").replace(/\r?\n/g, "\\n");
 }
 
+// Ce que l'appareil peut afficher sans perdre d'images : « leger » (téléphones, petits ordinateurs), « moyen » ou
+// « beau ». Le décor, les personnages et la lumière restent les mêmes ; ce sont les fumées, les étincelles et la finesse
+// des ombres qui changent.
+function g2e_profil() {
+  if (typeof g2e_ecran_tactile === "function" && g2e_ecran_tactile()) return "leger";
+  var coeurs = navigator.hardwareConcurrency || 4;
+  var memoire = navigator.deviceMemory || 8;
+  if (coeurs <= 4 || memoire <= 4) return "leger";
+  return coeurs >= 8 ? "beau" : "moyen";
+}
+
+function g2e_reglages_qualite(profil) {
+  if (profil === "beau") return {};
+  var leger = profil === "leger";
+  return {
+    special_effects: {
+      particle_stream_amount: leger ? 0.2 : 0.6,
+      particle_burst_amount: leger ? 0.35 : 0.7,
+      explosions: { smoke_amount: leger ? 0.2 : 0.5, sparkle_amount: leger ? 0.3 : 0.7, thunder_amount: leger ? 0.3 : 0.7 },
+      portal_effects: "PARTICLES",
+      portal_particle_amount: leger ? 0.1 : 0.4,
+    },
+    sun_shadows: { quality: leger ? "NONE" : "LOW" },
+    point_light_shadows: { soft: !leger, heights: false },
+  };
+}
+
 // Le pseudo donné par Game2Earn (le jeu ne demande pas d'en choisir un) et nos serveurs : la liste des serveurs vient
 // du Worker de Game2Earn (vide : on n'entre que dans son match) et la mise en relation du conteneur du match.
 function g2e_ecrire_config(session) {
   try {
-    var config = { prompted_for_sign_in_once: true };
-    if (session.pseudo) config.client = { nickname: session.pseudo };
-    if (session.listeServeurs) {
-      // Dans la plateforme : la liste des serveurs de Game2Earn, pas de classement ni de courtier d'identité
-      // d'hypersomnia.io (le compte du joueur est sa clé, auto-signée).
-      config.server_list_provider = session.listeServeurs;
-      config.identity_broker_url = "";
-      config.main_menu = { leaderboards_provider_url: "" };
+    // Rien ne part vers hypersomnia.io : le compte du joueur est celui de Game2Earn (sa clé, auto-signée), et le jeu n'a
+    // besoin ni de ses serveurs, ni de son classement, ni de ses cartes.
+    var config = {
+      prompted_for_sign_in_once: true,
+      skip_tutorial: true,
+      server_list_provider: session.listeServeurs || "",
+      identity_broker_url: "",
+      main_menu: { leaderboards_provider_url: "" },
+      webrtc_signalling_server_url: session.signalisation || "",
+      client: { record_demo: false, client_chat: { show_recent_chat_messages_num: 0 } },
+      performance: g2e_reglages_qualite(g2e_profil()),
+    };
+    if (session.pseudo) config.client.nickname = session.pseudo;
+    if (typeof g2e_ecran_tactile === "function" && g2e_ecran_tactile()) {
+      // Les jauges et l'argent sont dans la page, hors des pouces (g2e-barre.js) ; le cercle de santé et les munitions
+      // restent autour du personnage. La stéréo simple coûte bien moins de calcul que le son spatialisé.
+      config.drawing = { draw_hotbar: false, draw_character_status: false, minimap: { appearances: { NORMAL: { size: Math.round(G2E_MINICARTE * g2e_finesse()) } } } };
+      config.arena_mode_gui = { knockout_indicators_position: "LEFT_TOP", show_recent_knockouts_num: 3, keep_recent_knockouts_for_seconds: 5 };
+      config.audio = { output_mode: "AUTO" };
+      // Chaque son lancé coûte du calcul : les douilles qui roulent par terre sont les premières à se taire.
+      config.sound = { max_short_sounds: 12, max_shell_sounds_per_gun: 0, max_shell_roll_sounds_per_gun: 0 };
     }
-    if (session.signalisation) config.webrtc_signalling_server_url = session.signalisation;
+    if (session.bots) {
+      // La partie contre les bots se joue sur l'appareil, sans rien annoncer ni recevoir du réseau.
+      config.server_start = { slots: 1 };
+      config.server = {
+        map: session.bots.carte,
+        bots: true,
+        bot_quota: [session.bots.taille * 2],
+        bot_difficulty: session.bots.niveau,
+        max_team_score: session.bots.manches,
+        allow_webrtc_clients: false,
+        notified_server_list: "",
+        external_arena_files_provider: "",
+        show_on_server_list: false,
+      };
+    }
+    if (window.G2E_ESSAI && window.G2E_ESSAI.config) g2e_fusionner(config, window.G2E_ESSAI.config);
     g2e_ecrire("/user/conf.d/game2earn.json", JSON.stringify(config, null, 2));
   } catch (e) {
     console.warn("Game2Earn : configuration non écrite", e);
   }
+}
+
+function g2e_fusionner(dans, de) {
+  Object.keys(de).forEach(function (c) {
+    if (de[c] && typeof de[c] === "object" && !Array.isArray(de[c]) && dans[c] && typeof dans[c] === "object") g2e_fusionner(dans[c], de[c]);
+    else dans[c] = de[c];
+  });
 }
 
 // La clé de compte de la place du joueur (créée par Game2Earn, remise à lui seul) : le serveur du match n'admet à sa
@@ -85,7 +148,12 @@ function g2e_ecrire_cle(cle) {
 // La session lue par le moteur au démarrage (src/game2earn/g2e.h).
 function g2e_ecrire_session(session, table) {
   try {
-    var lignes = ["actif=1", "contexte=" + (session.contexte || ""), "langue=" + session.langue];
+    var lignes = ["actif=1", "contexte=" + (session.contexte || ""), "langue=" + session.langue, "barre=1"];
+    if (session.bots) lignes.push("camp=metropolis");
+    // Au doigt : les jauges sont dans la page, sous la mini-carte ; à la souris, les boutons du menu sont en haut à droite.
+    var doigt = typeof g2e_ecran_tactile === "function" && g2e_ecran_tactile();
+    if (doigt) lignes.push("doigt=1");
+    lignes.push("haut=" + Math.round((doigt ? 46 : 58) * g2e_finesse()));
     if (session.motDePasse) lignes.push("mot_de_passe=" + g2e_ligne(session.motDePasse));
     g2e_ecrire("/g2e/session.txt", lignes.join("\n") + "\n");
     // Sur un écran tactile, les consignes « tactile:<texte> » remplacent celles qui parlent du clavier et de la souris
@@ -120,6 +188,8 @@ function g2e_regler_son(actif) {
 function g2e_debloquer_son() {
   var audio = typeof AL !== "undefined" && AL.currentCtx && AL.currentCtx.audioCtx;
   if (!audio) return;
+  // Au doigt, la première commande suffit : pas de message sur le jeu.
+  var tactile = typeof g2e_ecran_tactile === "function" && g2e_ecran_tactile();
   var message = g2e_t("Click in the game to turn on the sound.");
   var reprendre = function () {
     if (audio.state !== "running") audio.resume().catch(function () {});
@@ -130,14 +200,75 @@ function g2e_debloquer_son() {
       if (el && el.textContent === message) g2e_message("");
       return;
     }
-    if (el && el.hidden) g2e_message(message);
+    if (el && el.hidden && !tactile) g2e_message(message);
   };
   audio.addEventListener("statechange", suivre);
-  ["pointerdown", "keydown", "touchstart"].forEach(function (type) {
+  ["pointerdown", "keydown", "touchstart", "touchend"].forEach(function (type) {
     window.addEventListener(type, reprendre, true);
   });
   reprendre();
   setTimeout(suivre, 1500);
+}
+
+// Le moteur garde quatre mille sources de son en réserve, et OpenAL, dans le navigateur, les parcourt toutes, à chaque
+// image, pour en régler une quarantaine : jusqu'à trois millisecondes par image. On ne suit que celles qui jouent, on ne
+// refait que les réglages qui ont changé, et la file des sons est regarnie vingt fois par seconde (elle a toujours un
+// dixième de seconde d'avance).
+function g2e_alleger_son() {
+  if (typeof AL === "undefined" || AL.g2e || !AL.updateSourceGlobal || !AL.scheduleContextAudio || !AL.setSourceState) return;
+  AL.g2e = true;
+  var EN_LECTURE = 0x1012;
+  var actives = new Map();
+  var de = function (ctx) {
+    var s = actives.get(ctx);
+    if (!s) actives.set(ctx, (s = new Set()));
+    return s;
+  };
+
+  var reglage = AL.updateSourceGlobal;
+  AL.updateSourceGlobal = function (src) {
+    if (!src.panner) return;
+    var modele = src.context.sourceDistanceModel ? src.distanceModel : src.context.distanceModel;
+    if (src.g2ePanner === src.panner && src.g2eRef === src.refDistance && src.g2eMax === src.maxDistance && src.g2ePente === src.rolloffFactor && src.g2eHrtf === src.context.hrtf && src.g2eModele === modele) return;
+    src.g2ePanner = src.panner;
+    src.g2eRef = src.refDistance;
+    src.g2eMax = src.maxDistance;
+    src.g2ePente = src.rolloffFactor;
+    src.g2eHrtf = src.context.hrtf;
+    src.g2eModele = modele;
+    reglage(src);
+  };
+  AL.updateContextGlobal = function (ctx) {
+    de(ctx).forEach(function (src) { AL.updateSourceGlobal(src); });
+  };
+
+  var ecoute = AL.updateListenerSpace;
+  AL.updateListenerSpace = function (ctx) {
+    ecoute({ audioCtx: ctx.audioCtx, listener: ctx.listener, sources: { values: function () { return de(ctx).values(); } } });
+  };
+
+  var changer = AL.setSourceState;
+  AL.setSourceState = function (src, etat) {
+    // Une source au repos a pu manquer un réglage général : elle le reçoit en repartant.
+    if (etat === EN_LECTURE) {
+      AL.updateSourceGlobal(src);
+      AL.updateSourceSpace(src);
+    }
+    changer(src, etat);
+    if (src.state === EN_LECTURE) de(src.context).add(src);
+    else de(src.context).delete(src);
+  };
+  AL.scheduleContextAudio = function (ctx) {
+    var t = performance.now();
+    if (ctx.g2eFile && t - ctx.g2eFile < 50) return;
+    ctx.g2eFile = t;
+    if (document.visibilityState !== "visible") return;
+    de(ctx).forEach(function (src) {
+      // Un son fini, ou supprimé, sort de la liste.
+      if (src.state !== EN_LECTURE || ctx.sources.get(src.id) !== src) return void de(ctx).delete(src);
+      AL.scheduleSourceAudio(src);
+    });
+  };
 }
 
 function g2e_lancer(argument) {
@@ -147,6 +278,7 @@ function g2e_lancer(argument) {
   console.log("Game2Earn : démarrage du jeu sur " + argument);
   // La fonction globale d'Emscripten : lire Module.callMain quand elle n'est pas exportée arrête le moteur (garde-fou).
   if (typeof callMain === "function") {
+    g2e_alleger_son();
     try {
       callMain([argument]);
     } finally {
@@ -161,12 +293,15 @@ function g2e_lancer(argument) {
 function g2e_demarrer_dans_la_plateforme(langue, session, argument) {
   session.langue = langue;
   g2e_etat.contexte = session.contexte;
+  g2e_etat.bots = session.bots || null;
+  if (g2e_etat.module) g2e_etat.module.cg_disable_chat = true;
   g2e_table(langue).then(function (table) {
     g2e_etat.traductions = table;
     g2e_ecrire_config(session);
     g2e_ecrire_cle(session.cle);
     g2e_ecrire_session(session, table);
     g2e_lancer(argument);
+    g2e_barre_creer();
   });
 }
 
@@ -179,7 +314,8 @@ function g2e_t(texte) {
 function g2e_au_depart(donnees) {
   var langue = (donnees && donnees.langue) || G2E_LANGUE_DEFAUT;
   var salle = donnees && donnees.salle;
-  if (!salle) return g2e_demarrer_dans_la_plateforme(langue, { contexte: "entrainement" }, "/tutorial");
+  g2e_etat.langue = langue;
+  if (!salle) return g2e_entrainement(langue, {});
   var listeServeurs = salle.serveur + "/server_list";
   g2e_table(langue).then(function (table) { g2e_etat.traductions = table; });
   g2e_message(g2e_t("Preparing the match..."));
@@ -191,7 +327,8 @@ function g2e_au_depart(donnees) {
       })
       .then(function (a) {
         if (a.etat === "entrainement") {
-          return g2e_demarrer_dans_la_plateforme(langue, { contexte: "entrainement", pseudo: a.pseudo, listeServeurs: listeServeurs }, "/tutorial");
+          g2e_message("");
+          return g2e_entrainement(langue, { pseudo: a.pseudo });
         }
         if (a.etat === "preparation") {
           g2e_message(g2e_t("Your match server is starting near you... a few seconds."));
@@ -211,6 +348,32 @@ function g2e_au_depart(donnees) {
       });
   };
   lire();
+}
+
+// L'entraînement : le joueur choisit entre une partie contre des bots et le tutoriel.
+function g2e_entrainement(langue, session) {
+  session.contexte = "entrainement";
+  if (!session.pseudo && g2e_barre.infos) session.pseudo = g2e_barre.infos.moi.pseudo;
+  g2e_choisir_entrainement(function (choix) {
+    if (choix.apprendre) return g2e_demarrer_dans_la_plateforme(langue, session, "/tutorial");
+    session.bots = choix;
+    g2e_demarrer_dans_la_plateforme(langue, session, "/host");
+  });
+}
+
+// L'état du match, relevé par la barre (g2e-barre.js) : contre les bots, la fin du match termine l'entraînement.
+function g2e_suivre_match(etat) {
+  if (!g2e_etat.bots || g2e_etat.finie) return;
+  var moi = etat.joueurs.filter(function (j) { return j.moi; })[0];
+  var eux = etat.joueurs.filter(function (j) { return moi && j.camp !== moi.camp; })[0];
+  if (!moi || !eux) return;
+  var haut = Math.max(moi.score, eux.score);
+  if (haut < g2e_etat.bots.manches) return;
+  g2e_etat.finie = true;
+  g2e_adapter_bots(moi.score > eux.score);
+  setTimeout(function () {
+    if (g2e_etat.sdk && g2e_etat.sdk.integre) g2e_etat.sdk.fin(moi.eliminations || 0, { issue: moi.score > eux.score ? "victoire" : "defaite" });
+  }, 4500);
 }
 
 // Ce que le moteur signale (g2e::evenement dans src/game2earn/g2e.h).
@@ -236,6 +399,12 @@ function g2e_brancher_sdk() {
         g2e_etat.attenteDepart = g2e_depart_seul;
       } else {
         g2e.surSon(g2e_regler_son);
+        // La barre des joueurs, l'appel, les messages et les emojis (g2e-barre.js).
+        g2e.surBarre(function (infos) {
+          g2e_barre.infos = infos;
+          g2e_barre_montrer();
+        });
+        g2e.surBulle(g2e_barre_bulle);
         g2e.surDemarrer(function (d) {
           g2e_regler_son(!d || d.son !== false);
           if (g2e_etat.moteurPret) g2e_au_depart(d);
@@ -255,13 +424,18 @@ function g2e_brancher_sdk() {
 // une autre entrée et d'autres réglages avec window.G2E_ESSAI = { entree, config }.
 function g2e_depart_seul() {
   var essai = window.G2E_ESSAI || {};
+  // window.G2E_ESSAI.bots : la partie contre les bots, comme dans la plateforme (essais en local).
+  if (essai.bots || essai.apprendre || essai.choix) {
+    if (essai.choix) return g2e_entrainement(essai.langue || "fr", { pseudo: "Essai" });
+    return g2e_demarrer_dans_la_plateforme(essai.langue || "fr", { contexte: "entrainement", pseudo: "Essai", bots: essai.bots }, essai.bots ? "/host" : "/tutorial");
+  }
   if (essai.config) g2e_ecrire("/user/conf.d/game2earn.json", JSON.stringify(essai.config, null, 2));
   g2e_lancer(essai.entree || "/");
 }
 
 function g2e_moteur_pret() {
   g2e_etat.moteurPret = true;
-  if (g2e_etat.sdk && g2e_etat.sdk.integre) g2e_etat.sdk.pret();
+  if (g2e_etat.sdk && g2e_etat.sdk.integre) g2e_etat.sdk.pret({ barre: true });
   if (g2e_etat.attenteDepart) {
     var suite = g2e_etat.attenteDepart;
     g2e_etat.attenteDepart = null;

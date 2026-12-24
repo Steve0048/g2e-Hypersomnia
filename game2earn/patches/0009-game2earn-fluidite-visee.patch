@@ -11,6 +11,22 @@ index bd92ea6..81e51aa 100644
  	# There are some huge functions that can cause us to overflow with debug symbols
  	set(CMAKE_EXE_LINKER_FLAGS "${CMAKE_EXE_LINKER_FLAGS} -s STACK_SIZE=${STACK_SIZE}")
  
+diff --git a/src/application/gui/browse_servers_gui.cpp b/src/application/gui/browse_servers_gui.cpp
+index 82e26d7..e460875 100644
+--- a/src/application/gui/browse_servers_gui.cpp
++++ b/src/application/gui/browse_servers_gui.cpp
+@@ -426,6 +426,11 @@ void browse_servers_gui_state::refresh_server_list(const browse_servers_input in
+ 		return;
+ 	}
+ 
++	/* Game2Earn : pas de liste de serveurs, on n'entre que dans son match. */
++	if (in.server_list_provider.empty()) {
++		return;
++	}
++
+ 	/*
+ 		The list stays until a new one replaces it - a join meanwhile (e.g. Retry after a key mismatch) still finds
+ 		its server's key there.
 diff --git a/src/application/input/entropy_accumulator.h b/src/application/input/entropy_accumulator.h
 index 5d315df..8e40260 100644
 --- a/src/application/input/entropy_accumulator.h
@@ -60,6 +76,29 @@ index 5d315df..8e40260 100644
  		if (handle) {
  			if (const auto crosshair_motion = mapped_or_nullptr(motions, motion_type)) {
  				if (const auto crosshair = handle.find_crosshair()) {
+diff --git a/src/application/network/network_adapters.cpp b/src/application/network/network_adapters.cpp
+index e0d51f8..1cea4f9 100644
+--- a/src/application/network/network_adapters.cpp
++++ b/src/application/network/network_adapters.cpp
+@@ -14,6 +14,7 @@
+ #include "application/network/identity_cert.h"
+ #include "application/setups/server/server_slots.h"
+ #include "3rdparty/yojimbo/netcode/netcode.c"
++#include "game2earn/g2e.h"
+ #include "augs/readwrite/byte_readwrite.h"
+ #include "augs/templates/thread_templates.h"
+ 
+@@ -294,7 +295,9 @@ server_adapter::server_adapter(
+ 		and a full server answers why instead of netcode saying nothing. And the admins' places (server_slots.h).
+ 	*/
+ 
+-	const auto netcode_slots = std::min(std::max(1, slots) + spare_connections_v + reserved_admin_places_v + reserved_spectator_places_v, static_cast<int>(yojimbo::MaxClients));
++	/* Game2Earn : la partie contre les bots n'attend personne. Chaque place libre coûterait du calcul à chaque pas du jeu. */
++	const bool seul = is_integrated && g2e::entrainement();
++	const auto netcode_slots = seul ? 1 : std::min(std::max(1, slots) + spare_connections_v + reserved_admin_places_v + reserved_spectator_places_v, static_cast<int>(yojimbo::MaxClients));
+ 
+ 	LOG("Starting yojimbo::Server with %x connections for %x slots.", netcode_slots, std::max(1, slots));
+ 	server.Start(netcode_slots);
 diff --git a/src/application/network/simulation_receiver.h b/src/application/network/simulation_receiver.h
 index 8ac5872..34052a3 100644
 --- a/src/application/network/simulation_receiver.h
@@ -234,7 +273,7 @@ index e7b49aa..cbb3b46 100644
  	b2BlockAllocator& migrated_allocator = migrated_b2World.m_blockAllocator;
  
 diff --git a/src/view/mode_gui/arena/arena_context_tip.h b/src/view/mode_gui/arena/arena_context_tip.h
-index d57fa8a..e6af3ec 100644
+index d57fa8a..249121f 100644
 --- a/src/view/mode_gui/arena/arena_context_tip.h
 +++ b/src/view/mode_gui/arena/arena_context_tip.h
 @@ -10,6 +10,10 @@
@@ -248,7 +287,13 @@ index d57fa8a..e6af3ec 100644
  #if PLATFORM_WEB
  #include <emscripten.h>
  #endif
-@@ -77,10 +81,20 @@ inline void draw_context_tip(
+@@ -74,13 +78,30 @@ inline void draw_context_tip(
+ 				if (i == 0) {
+ 					g.en_main = genre;
+ 				}
++				else if (genre != 0) {
++					g.deux_mains = true;
++				}
  
  				if (genre == 1) {
  					g.arme_a_feu = true;
@@ -264,13 +309,28 @@ index d57fa8a..e6af3ec 100644
 +			g.sante = static_cast<int>(std::ceil(etat->template get<health_meter_instance>().value));
 +			g.energie = static_cast<int>(std::ceil(etat->template get<personal_electricity_meter_instance>().value));
 +			g.endurance = static_cast<int>(std::ceil(etat->template get<consciousness_meter_instance>().value));
++
++			while (g.sorts < 3 && etat->get_nth_learnt(static_cast<uint32_t>(g.sorts)).is_set()) {
++				++g.sorts;
++			}
 +		}
 +
  		viewed_character.for_each_contained_item_recursive(
  			[&](const auto& item) {
  				const auto genre = genre_de(item);
+@@ -464,6 +485,10 @@ inline void draw_context_tip(
+ 			if (mode_input.rules.has_economy()) {
+ 				if (::buy_area_in_range(viewed_character) && !buy_menu_opened) {
+ 					if (typed_mode.get_buy_seconds_left(mode_input) <= 0.f) {
++						if (g2e::barre_de_la_page()) {
++							return total_text;
++						}
++
+ 						return do_text("It is too late to buy items.");
+ 					}
+ 
 diff --git a/src/view/mode_gui/arena/arena_mode_gui.cpp b/src/view/mode_gui/arena/arena_mode_gui.cpp
-index 920f97f..0ce4976 100644
+index 920f97f..d9f44a6 100644
 --- a/src/view/mode_gui/arena/arena_mode_gui.cpp
 +++ b/src/view/mode_gui/arena/arena_mode_gui.cpp
 @@ -470,6 +470,10 @@ void arena_gui_state::draw_mode_gui(
@@ -284,6 +344,33 @@ index 920f97f..0ce4976 100644
  		draw_text_indicator_at(colored(val, col), game_screen_top);
  	};
  
+@@ -839,7 +843,7 @@ void arena_gui_state::draw_mode_gui(
+ 
+ 			// TODO: fix this for varying icon sizes
+ 
+-			if (const auto p = typed_mode.find(money_player_id)) {
++			if (const auto p = typed_mode.find(money_player_id); p && !g2e::jauges_de_la_page()) {
+ 				auto general_drawer = get_drawer();
+ 				const auto& stats = p->stats;
+ 
+@@ -1260,7 +1264,7 @@ void arena_gui_state::draw_mode_gui(
+ 				pen.y = in.screen_size.y - hud_pad - corner_occupied;
+ 			}
+ 			else {
+-				pen.y = static_cast<int>(game_screen_top) + corner_occupied;
++				pen.y = static_cast<int>(game_screen_top) + corner_occupied + g2e::haut_de_la_page();
+ 			}
+ 
+ 			for (std::size_t n = starting_i; n < kos.size(); ++n) {
+@@ -1624,7 +1628,7 @@ void arena_gui_state::draw_mode_gui(
+ 				if (!last || warmup_left > *last || warmup.requested.empty()) {
+ 					last = std::nullopt;
+ 
+-					warmup.requested = augs::gui::text::from_bbcode(original_welcome, style(in.gui_fonts.gui, white));
++					warmup.requested = augs::gui::text::from_bbcode(g2e::tr(original_welcome), style(in.gui_fonts.gui, white));
+ 					warmup.current.clear();
+ 
+ 					populator = std::make_unique<augs::populate_with_delays_impl>(default_popul);
 @@ -1777,6 +1781,66 @@ void arena_gui_state::draw_mode_gui(
  			}
  		};
@@ -352,7 +439,7 @@ index 920f97f..0ce4976 100644
  			if (prediction.play_unpredictable) {
  				draw_scoreboard();
 diff --git a/src/work.cpp b/src/work.cpp
-index a48a5ce..548cf58 100644
+index a48a5ce..2d9faed 100644
 --- a/src/work.cpp
 +++ b/src/work.cpp
 @@ -82,6 +82,9 @@
@@ -375,12 +462,14 @@ index a48a5ce..548cf58 100644
  */
  extern "C" EMSCRIPTEN_KEEPALIVE int g2e_commandes() {
  	const auto& g = g2e::commandes();
-@@ -350,9 +354,44 @@ extern "C" EMSCRIPTEN_KEEPALIVE int g2e_commandes() {
+@@ -350,9 +354,46 @@ extern "C" EMSCRIPTEN_KEEPALIVE int g2e_commandes() {
  		| (g.grenades << 8)
  		| (g.couteaux ? 4096 : 0)
  		| (g.armes >= 2 ? 8192 : 0)
 +		| (g.automatique ? 16384 : 0)
 +		| (g2e::visee().cible << 15)
++		| (g.sorts << 17)
++		| (g.deux_mains ? (1 << 19) : 0)
  	;
  }
  
@@ -420,7 +509,21 @@ index a48a5ce..548cf58 100644
  bool platform_disables_chat() {
  	return web_cg_disable_chat();
  }
-@@ -6522,6 +6561,10 @@ work_result work(
+@@ -3456,6 +3497,13 @@ work_result work(
+ 		settings_gui.current_account_id = current_account_id();
+ 		settings_gui.identity_error = identity->last_error;
+ 
++		/* Game2Earn : le compte est celui de la page, il ne change pas en jeu ; inutile de relire ses fichiers à chaque image. */
++		static int tour_du_compte = 0;
++
++		if (g2e::actif() && tour_du_compte++ % 120 != 0) {
++			return;
++		}
++
+ 		apply_account_profile();
+ 
+ 		if (settings_gui.avatar_changed) {
+@@ -6522,6 +6570,10 @@ work_result work(
  	) {
  		const config_json_table& viewing_config = result.viewing_config;
  
