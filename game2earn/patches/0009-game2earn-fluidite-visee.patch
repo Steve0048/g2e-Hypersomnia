@@ -173,7 +173,7 @@ index e0d51f8..d81d688 100644
  	/*
  		yojimbo only has a network simulator while connecting or connected,
 diff --git a/src/application/network/simulation_receiver.h b/src/application/network/simulation_receiver.h
-index 8ac5872..efe8914 100644
+index 8ac5872..7200849 100644
 --- a/src/application/network/simulation_receiver.h
 +++ b/src/application/network/simulation_receiver.h
 @@ -3,7 +3,12 @@
@@ -310,6 +310,15 @@ index 8ac5872..efe8914 100644
  	void clear() {
  		clear_incoming();
  		predicted_entropies.clear();
+@@ -121,7 +219,7 @@ public:
+ 	) {
+ 		// LOG_NVPS(context.num_entropies_accepted);
+ 		incoming_contexts.push_back(context);
+-		incoming_entropies.push_back({meta, payload, next_dynamic_vars});
++		incoming_entropies.push_back({meta, payload, next_dynamic_vars, {}});
+ 
+ 		next_dynamic_vars = std::nullopt;
+ 
 @@ -166,6 +264,9 @@ public:
  
  		auto& repredict = result.should_repredict;
