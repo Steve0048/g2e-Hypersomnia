@@ -44,9 +44,7 @@ page.on("console", (m) => {
 page.on("pageerror", (e) => console.log("[erreur page]", String(e).slice(0, 300)))
 
 const t0 = Date.now()
-await page.goto("http://localhost:8765/Hypersomnia.html", { waitUntil: "domcontentloaded" })
 
-// Le cache est prêt quand son contenu ne bouge plus pendant 2 minutes (et après 3 minutes au moins).
 const etatCache = () =>
   page.evaluate(() => {
     try {
@@ -71,17 +69,41 @@ const etatCache = () =>
     }
   })
 
-let precedent = ""
-let stableDepuis = Date.now()
-const limite = Date.now() + 40 * 60_000
-while (Date.now() < limite) {
-  await attendre(20_000)
-  const etat = await etatCache()
-  console.log(`${minutes(t0)} min : cache ${etat} (fichiers:octets)`)
-  if (etat !== precedent) {
-    precedent = etat
-    stableDepuis = Date.now()
-  } else if (etat !== "0:0" && Date.now() - stableDepuis >= 120_000 && Date.now() - t0 >= 180_000) break
+// Une entrée du jeu ouverte jusqu'à ce que le cache ne bouge plus pendant 90 secondes (et après 2 minutes au moins). La
+// sauvegarde du navigateur garde le cache d'une entrée à la suivante.
+async function preparer(nom, essai) {
+  const debut = Date.now()
+  const limite = debut + 12 * 60_000
+  const script = await page.evaluateOnNewDocument((e) => { window.G2E_ESSAI = e }, essai)
+  await page.goto("http://localhost:8765/Hypersomnia.html", { waitUntil: "domcontentloaded" })
+  let precedent = ""
+  let stableDepuis = Date.now()
+  while (Date.now() < limite) {
+    await attendre(10_000)
+    const etat = await etatCache()
+    if (etat !== precedent) {
+      console.log(`${minutes(t0)} min, ${nom} : cache ${etat} (fichiers:octets)`)
+      precedent = etat
+      stableDepuis = Date.now()
+    } else if (etat !== "0:0" && Date.now() - stableDepuis >= 90_000 && Date.now() - debut >= 120_000) break
+  }
+  await page.evaluate(() => new Promise((r) => FS.syncfs(false, r)))
+  await page.removeScriptToEvaluateOnNewDocument(script.identifier)
+}
+
+await preparer("menu", { entree: "/" })
+// Les arènes, dans une partie contre des bots : sans elles, le premier match commençait par une quinzaine de secondes de
+// calcul, page figée.
+for (const carte of ["de_cyberaqua", "de_silo", "fy_minilab"]) {
+  await preparer(carte, {
+    entree: "/host",
+    config: {
+      skip_tutorial: true,
+      webrtc_signalling_server_url: "",
+      server_list_provider: "",
+      server: { map: carte, bots: true, allow_webrtc_clients: false, notified_server_list: "", show_on_server_list: false },
+    },
+  })
 }
 
 const liste = await page.evaluate(() => {

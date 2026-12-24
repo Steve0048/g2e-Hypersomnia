@@ -233,7 +233,7 @@ function g2e_brancher_sdk() {
       g2e_etat.sdk = g2e;
       if (!g2e.integre) {
         // Essai en dehors de la plateforme : le jeu démarre dès que le moteur est prêt, sur son menu.
-        g2e_etat.attenteDepart = function () { g2e_lancer("/"); };
+        g2e_etat.attenteDepart = g2e_depart_seul;
       } else {
         g2e.surSon(g2e_regler_son);
         g2e.surDemarrer(function (d) {
@@ -246,9 +246,17 @@ function g2e_brancher_sdk() {
     })
     .catch(function (e) {
       console.warn("Game2Earn : SDK introuvable, le jeu démarre seul", e);
-      g2e_etat.attenteDepart = function () { g2e_lancer("/"); };
+      g2e_etat.attenteDepart = g2e_depart_seul;
       if (g2e_etat.moteurPret) g2e_moteur_pret();
     });
+}
+
+// Hors de la plateforme, le jeu s'ouvre sur son menu. La recette de compilation (precache.mjs) et les essais choisissent
+// une autre entrée et d'autres réglages avec window.G2E_ESSAI = { entree, config }.
+function g2e_depart_seul() {
+  var essai = window.G2E_ESSAI || {};
+  if (essai.config) g2e_ecrire("/user/conf.d/game2earn.json", JSON.stringify(essai.config, null, 2));
+  g2e_lancer(essai.entree || "/");
 }
 
 function g2e_moteur_pret() {

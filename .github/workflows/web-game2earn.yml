@@ -5,7 +5,7 @@ name: Client web Game2Earn
 
 on:
   push:
-    branches: [game2earn]
+    branches: [game2earn, "essai/**"]
     # L'image serveur et l'essai d'un match ont leurs propres recettes : pas de nouvelle compilation du client.
     paths-ignore: [game2earn/serveur/**, game2earn/essai-match.mjs, .github/workflows/serveur-game2earn.yml, .github/workflows/essai-match-game2earn.yml]
   workflow_dispatch:
@@ -19,7 +19,7 @@ permissions:
   contents: write
 
 concurrency:
-  group: web-game2earn
+  group: web-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -122,6 +122,8 @@ jobs:
         run: |
           mkdir -p client
           cp build/Hypersomnia.html build/Hypersomnia.js build/Hypersomnia.wasm build/Hypersomnia.data client/
+          # Les noms des fonctions du moteur, pour lire les mesures de performance (pas publiés avec le jeu).
+          mkdir -p noms && cp build/*.symbols noms/ || true
           if [ -d hypersomnia/cmake/web/assets ]; then cp -r hypersomnia/cmake/web/assets client/assets; fi
           du -sh client/* | sort -h
 
@@ -141,7 +143,16 @@ jobs:
           path: client/
           retention-days: 30
 
+      - uses: actions/upload-artifact@v4
+        with:
+          name: noms-des-fonctions
+          path: noms/
+          if-no-files-found: ignore
+          retention-days: 90
+
       - name: Publier la version (release)
+        # Une branche d'essai ne publie rien : son client se prend dans les artefacts de l'exécution.
+        if: github.ref == 'refs/heads/game2earn'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |

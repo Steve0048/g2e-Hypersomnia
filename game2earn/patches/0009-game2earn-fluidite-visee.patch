@@ -1,0 +1,433 @@
+diff --git a/CMakeLists.txt b/CMakeLists.txt
+index bd92ea6..81e51aa 100644
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -1535,6 +1535,8 @@ if(BUILD_FOR_WEB)
+ 	#set(CMAKE_EXE_LINKER_FLAGS "${CMAKE_EXE_LINKER_FLAGS} -sALLOW_MEMORY_GROWTH -Wno-pthreads-mem-growth")
+ 	set(CMAKE_EXE_LINKER_FLAGS "${CMAKE_EXE_LINKER_FLAGS} -sALLOW_BLOCKING_ON_MAIN_THREAD=1")
+ 	set(CMAKE_EXE_LINKER_FLAGS "${CMAKE_EXE_LINKER_FLAGS} -s ASSERTIONS=1")
++	# Game2Earn: names of the functions in a separate file, to read the profiles of the published client
++	set(CMAKE_EXE_LINKER_FLAGS "${CMAKE_EXE_LINKER_FLAGS} --emit-symbol-map")
+ 	# There are some huge functions that can cause us to overflow with debug symbols
+ 	set(CMAKE_EXE_LINKER_FLAGS "${CMAKE_EXE_LINKER_FLAGS} -s STACK_SIZE=${STACK_SIZE}")
+ 
+diff --git a/src/application/input/entropy_accumulator.h b/src/application/input/entropy_accumulator.h
+index 5d315df..8e40260 100644
+--- a/src/application/input/entropy_accumulator.h
++++ b/src/application/input/entropy_accumulator.h
+@@ -9,6 +9,11 @@
+ #include "application/input/adjust_game_motions.h"
+ #include "game/per_character_input_settings.h"
+ 
++#if PLATFORM_WEB
++#include <cmath>
++#include "game2earn/g2e.h"
++#endif
++
+ struct entropy_accumulator {
+ 	struct input {
+ 		input_settings settings;
+@@ -29,6 +34,32 @@ struct entropy_accumulator {
+ 		const game_motion_type motion_type,
+ 		const input in
+ 	) const {
++#if PLATFORM_WEB
++		/*
++			Game2Earn : la visée au joystick donne la place du réticule, pas un déplacement. On envoie donc au serveur le
++			déplacement qui l'y amène, comme si une souris l'avait fait.
++		*/
++
++		if (const auto& v = g2e::visee(); handle && motion_type == game_motion_type::MOVE_CROSSHAIR && v.active && v.prete) {
++			if (const auto crosshair = handle.find_crosshair()) {
++				const auto sensibilite = in.settings.character.crosshair_sensitivity;
++
++				if (sensibilite.x > 0.f && sensibilite.y > 0.f) {
++					raw_game_motion m;
++					m.motion = motion_type;
++					m.offset.x = static_cast<short>(std::lround((v.reticule_x - crosshair->base_offset.x) / sensibilite.x));
++					m.offset.y = static_cast<short>(std::lround((v.reticule_y - crosshair->base_offset.y) / sensibilite.y));
++
++					if (m.offset.x == 0 && m.offset.y == 0) {
++						return std::nullopt;
++					}
++
++					return m;
++				}
++			}
++		}
++#endif
++
+ 		if (handle) {
+ 			if (const auto crosshair_motion = mapped_or_nullptr(motions, motion_type)) {
+ 				if (const auto crosshair = handle.find_crosshair()) {
+diff --git a/src/application/network/simulation_receiver.h b/src/application/network/simulation_receiver.h
+index 8ac5872..34052a3 100644
+--- a/src/application/network/simulation_receiver.h
++++ b/src/application/network/simulation_receiver.h
+@@ -4,6 +4,7 @@
+ #include <unordered_set>
+ 
+ #include "augs/log.h"
++#include "augs/misc/timing/timer.h"
+ 
+ #include "augs/network/jitter_buffer.h"
+ #include "augs/templates/logically_empty.h"
+@@ -98,6 +99,35 @@ public:
+ 
+ 	bool schedule_reprediction = false;
+ 
++#if PLATFORM_WEB
++	/*
++		Game2Earn : recommencer la prédiction (recopier le monde du serveur, puis rejouer tous les pas que le serveur n'a
++		pas encore confirmés) coûte plus cher que le reste du jeu sur un téléphone, et d'autant plus que la connexion est
++		lente. Le jeu d'origine le fait à chaque action d'un adversaire, donc presque à chaque pas.
++
++		On en mesure le coût, et on l'espace pour qu'il ne prenne pas plus de budget_ms par pas en moyenne. Entre deux
++		corrections, le monde prédit continue d'avancer ; l'interpolation adoucit la correction suivante. Le serveur reste
++		seul juge : rien ne change à ce qu'il décide.
++	*/
++
++	static constexpr double budget_ms = 2.5;
++	static constexpr int max_pas_sans_correction = 4;
++
++	double cout_moyen_ms = 0.0;
++	int pas_sans_correction = 0;
++
++	bool peut_attendre() {
++		const auto espacement = std::min(max_pas_sans_correction, static_cast<int>(cout_moyen_ms / budget_ms));
++
++		if (pas_sans_correction < espacement) {
++			++pas_sans_correction;
++			return true;
++		}
++
++		return false;
++	}
++#endif
++
+ 	void clear_incoming() {
+ 		incoming_contexts.clear();
+ 		incoming_entropies.clear();
+@@ -166,6 +196,9 @@ public:
+ 
+ 		auto& repredict = result.should_repredict;
+ 
++		/* Game2Earn : une correction qui ne peut pas attendre (le monde du serveur a été refait, ou ses règles ont changé). */
++		[[maybe_unused]] bool sans_attendre = false;
++
+ 		if (schedule_reprediction) {
+ 			if (!predicted_entropies.empty()) {
+ 				repredict = true;
+@@ -239,6 +272,7 @@ public:
+ 
+ 					if (shall_reinfer) {
+ 						LOG("Received reinference_necessary from the server.");
++						sans_attendre = true;
+ 						cosmic::reinfer_solvable(referential_arena.get_cosmos());
+ 					}
+ 
+@@ -257,6 +291,7 @@ public:
+ 								*/
+ 
+ 								repredict = true;
++								sans_attendre = true;
+ 
+ 								LOG(
+ 									"New synced_dynamic_vars. Step: %x, Run ranked logic: %x, FF: %x; preassigned teams: %x %x", 
+@@ -287,7 +322,6 @@ public:
+ 
+ 								if (meta.state_hash.has_value()) {
+ 									if (const bool hash_mismatch = (*meta.state_hash != predicted_step.state_hash)) {
+-										LOG("repredict: hash_mismatch");
+ 										repredict = true;
+ 									}
+ 								}
+@@ -332,6 +366,16 @@ public:
+ 			}
+ 		}
+ 
++#if PLATFORM_WEB
++		if (repredict && !sans_attendre && peut_attendre()) {
++			/* La demande reste notée : elle sera faite dans quelques pas au plus. */
++			schedule_reprediction = true;
++			repredict = false;
++		}
++
++		const augs::timer duree_correction;
++#endif
++
+ #if USE_CLIENT_PREDICTION
+ 		if (repredict) {
+ 			auto& predicted_cosmos = predicted_arena.get_cosmos();
+@@ -368,6 +412,11 @@ public:
+ 				predicted_cosmos, 
+ 				potential_mispredictions
+ 			);
++
++#if PLATFORM_WEB
++			pas_sans_correction = 0;
++			cout_moyen_ms += (duree_correction.get<std::chrono::milliseconds>() - cout_moyen_ms) * 0.2;
++#endif
+ 		}
+ #else
+ 		(void)settings;
+diff --git a/src/application/setups/server/server_setup.cpp b/src/application/setups/server/server_setup.cpp
+index 72dbe6d..f6caf98 100644
+--- a/src/application/setups/server/server_setup.cpp
++++ b/src/application/setups/server/server_setup.cpp
+@@ -17,6 +17,9 @@
+ #include "augs/string/parse_url.h"
+ 
+ #include "application/setups/server/server_setup.h"
++#if PLATFORM_WEB
++#include "game2earn/g2e.h"
++#endif
+ #include "application/config_json_table.h"
+ #include "developer_keys.h"
+ 
+@@ -4231,6 +4234,15 @@ void server_setup::rechoose_arena() {
+ #endif
+ 			}
+ 
++#if PLATFORM_WEB
++			/* Game2Earn : la partie contre les bots se joue seul, dans le navigateur ; pas de camp à choisir. */
++
++			if (const auto& camp = g2e::etat().camp; g2e::actif() && !camp.empty()) {
++				admin_faction = camp == "resistance" ? faction_type::RESISTANCE : faction_type::METROPOLIS;
++				arena_gui.choose_team.show = false;
++			}
++#endif
++
+ 			cmd.added_player = add_player_input {
+ 				get_integrated_player_id(),
+ 				integrated_client_vars.get_nickname(),
+diff --git a/src/game/inferred_caches/physics_world_cache.cpp b/src/game/inferred_caches/physics_world_cache.cpp
+index e7b49aa..cbb3b46 100644
+--- a/src/game/inferred_caches/physics_world_cache.cpp
++++ b/src/game/inferred_caches/physics_world_cache.cpp
+@@ -37,6 +37,10 @@
+ #include "game/cosmos/for_each_entity.h"
+ #include "game/inferred_caches/find_physics_cache.h"
+ 
++#if PLATFORM_WEB
++#include "game2earn/carte_pointeurs.h"
++#endif
++
+ physics_world_cache::~physics_world_cache() = default;
+ 
+ #if TODO_JOINTS
+@@ -257,9 +261,16 @@ void physics_world_cache::clone_from(const physics_world_cache& source_cache, co
+ 	migrated_b2World.m_contactManager.m_contactFilter = &migrated_b2World.defaultFilter;
+ 	migrated_b2World.m_contactManager.m_contactListener = &migrated_b2World.defaultListener;
+ 
++#if PLATFORM_WEB
++	/* Game2Earn : la même chose sans allocations, cette copie étant refaite à chaque correction du serveur. */
++	g2e::carte_pointeurs<void*> pointer_migrations(0);
++	g2e::carte_pointeurs<bool> contact_edge_a_or_b_in_contacts(1);
++	g2e::carte_pointeurs<bool> joint_edge_a_or_b_in_joints(2);
++#else
+ 	std::unordered_map<const void*, void*> pointer_migrations;
+ 	std::unordered_map<const void*, bool> contact_edge_a_or_b_in_contacts;
+ 	std::unordered_map<const void*, bool> joint_edge_a_or_b_in_joints;
++#endif
+ 
+ 	b2BlockAllocator& migrated_allocator = migrated_b2World.m_blockAllocator;
+ 
+diff --git a/src/view/mode_gui/arena/arena_context_tip.h b/src/view/mode_gui/arena/arena_context_tip.h
+index d57fa8a..e6af3ec 100644
+--- a/src/view/mode_gui/arena/arena_context_tip.h
++++ b/src/view/mode_gui/arena/arena_context_tip.h
+@@ -10,6 +10,10 @@
+ #include "view/mode_gui/arena/on_first_touching_portal.hpp"
+ #include "game/detail/explosive/like_explosive.h"
+ #include "game/enums/adverse_element_type.h"
++#include "game/enums/gun_action_type.h"
++#include "game/detail/all_sentience_meters.h"
++#include "game/components/gun_component.h"
++#include "game/components/sentience_component.h"
+ #if PLATFORM_WEB
+ #include <emscripten.h>
+ #endif
+@@ -77,10 +81,20 @@ inline void draw_context_tip(
+ 
+ 				if (genre == 1) {
+ 					g.arme_a_feu = true;
++
++					if (const auto arme = item.template find<invariants::gun>()) {
++						g.automatique = arme->action_mode == gun_action_type::AUTOMATIC;
++					}
+ 				}
+ 			}
+ 		}
+ 
++		if (const auto etat = viewed_character.template find<components::sentience>()) {
++			g.sante = static_cast<int>(std::ceil(etat->template get<health_meter_instance>().value));
++			g.energie = static_cast<int>(std::ceil(etat->template get<personal_electricity_meter_instance>().value));
++			g.endurance = static_cast<int>(std::ceil(etat->template get<consciousness_meter_instance>().value));
++		}
++
+ 		viewed_character.for_each_contained_item_recursive(
+ 			[&](const auto& item) {
+ 				const auto genre = genre_de(item);
+diff --git a/src/view/mode_gui/arena/arena_mode_gui.cpp b/src/view/mode_gui/arena/arena_mode_gui.cpp
+index 920f97f..0ce4976 100644
+--- a/src/view/mode_gui/arena/arena_mode_gui.cpp
++++ b/src/view/mode_gui/arena/arena_mode_gui.cpp
+@@ -470,6 +470,10 @@ void arena_gui_state::draw_mode_gui(
+ 	const auto game_screen_top = mode_in.game_screen_top + 2;
+ 
+ 	auto draw_time_at_top = [&](const std::string& val, const rgba& col) {
++		if (g2e::barre_de_la_page()) {
++			return;
++		}
++
+ 		draw_text_indicator_at(colored(val, col), game_screen_top);
+ 	};
+ 
+@@ -1777,6 +1781,66 @@ void arena_gui_state::draw_mode_gui(
+ 			}
+ 		};
+ 
++#if PLATFORM_WEB
++		/*
++			Game2Earn : la page affiche elle-même les joueurs et le score (sa barre, comme dans les autres jeux).
++		*/
++
++		if (g2e::actif() && prediction.play_unpredictable) {
++			static double ecrit_le = 0.0;
++
++			if (const auto maintenant = emscripten_get_now(); maintenant - ecrit_le > 200.0) {
++				ecrit_le = maintenant;
++
++				const auto& cosm = mode_input.cosm;
++				const auto nom_du_camp = [](const faction_type f) -> int { return static_cast<int>(f); };
++
++				std::string e = "{\"camp\":" + std::to_string(nom_du_camp(local_player_faction.value_or(faction_type::SPECTATOR)));
++
++				e += ",\"echauffement\":";
++				e += now_is_warmup ? "true" : "false";
++				e += ",\"gele\":" + std::to_string(std::max(0, static_cast<int>(std::ceil(typed_mode.get_freeze_seconds_left(mode_input)))));
++				e += ",\"reste\":" + std::to_string(std::max(0, static_cast<int>(std::ceil(typed_mode.get_round_seconds_left(mode_input)))));
++				e += ",\"bombe\":" + std::to_string(std::max(0, static_cast<int>(std::ceil(typed_mode.get_critical_seconds_left(mode_input)))));
++				e += ",\"manche\":" + std::to_string(typed_mode.get_current_round_number());
++				e += ",\"economie\":";
++				e += mode_input.rules.has_economy() ? "true" : "false";
++				e += ",\"joueurs\":[";
++
++				bool premier = true;
++
++				for (const auto& it : typed_mode.get_players()) {
++					const auto& p = it.second;
++
++					if (!::is_actual_faction(p.get_faction())) {
++						continue;
++					}
++
++					if (!premier) {
++						e += ",";
++					}
++
++					premier = false;
++
++					e += "{\"pseudo\":" + g2e::json(std::string(p.get_nickname()));
++					e += ",\"camp\":" + std::to_string(nom_du_camp(p.get_faction()));
++					e += ",\"moi\":";
++					e += it.first == local_player_id ? "true" : "false";
++					e += ",\"bot\":";
++					e += p.is_bot ? "true" : "false";
++					e += ",\"vivant\":";
++					e += ::sentient_and_conscious(cosm[p.controlled_character_id]) ? "true" : "false";
++					e += ",\"score\":" + std::to_string(typed_mode.get_faction_score(p.get_faction()));
++					e += ",\"eliminations\":" + std::to_string(p.stats.knockouts);
++					e += ",\"morts\":" + std::to_string(p.stats.deaths);
++					e += ",\"argent\":" + std::to_string(static_cast<int>(p.stats.money)) + "}";
++				}
++
++				g2e::etat_match() = e + "]}";
++			}
++		}
++#endif
++
+ 		if (cinematic) {
+ 			if (prediction.play_unpredictable) {
+ 				draw_scoreboard();
+diff --git a/src/work.cpp b/src/work.cpp
+index a48a5ce..548cf58 100644
+--- a/src/work.cpp
++++ b/src/work.cpp
+@@ -82,6 +82,9 @@
+ #include "augs/misc/imgui/imgui_status_icons.h"
+ #include "application/main/server_passwords.h"
+ #include "game2earn/g2e.h"
++#if PLATFORM_WEB
++#include "game2earn/visee.h"
++#endif
+ #include "application/main/favorite_servers.h"
+ #include "application/setups/client/connect_target.h"
+ #include "application/main/server_key.h"
+@@ -332,7 +335,8 @@ extern "C" EMSCRIPTEN_KEEPALIVE int g2e_en_jeu() {
+ 	1 connu (relevé de moins d'une demi-seconde), 2 interagir, 4 acheter, 8 porte la bombe, 16 arme à feu en main,
+ 	32 à 224 : ce que tient la main principale (0 rien, 1 arme à feu, 2 arme blanche, 3 grenade, 4 bombe) multiplié par 32,
+ 	256 à 3840 : les grenades (explosive, PED, aveuglante, interférence) multipliées par 256, 4096 un couteau à lancer,
+-	8192 au moins deux armes.
++	8192 au moins deux armes, 16384 arme automatique (il suffit de garder le doigt), 32768 et 65536 : la cible de la visée
++	au joystick (visee.h) multipliée par 32768.
+ */
+ extern "C" EMSCRIPTEN_KEEPALIVE int g2e_commandes() {
+ 	const auto& g = g2e::commandes();
+@@ -350,9 +354,44 @@ extern "C" EMSCRIPTEN_KEEPALIVE int g2e_commandes() {
+ 		| (g.grenades << 8)
+ 		| (g.couteaux ? 4096 : 0)
+ 		| (g.armes >= 2 ? 8192 : 0)
++		| (g.automatique ? 16384 : 0)
++		| (g2e::visee().cible << 15)
+ 	;
+ }
+ 
++/* Game2Earn : la santé, l'énergie et l'endurance du joueur (0 à 1023 chacune), dans cet ordre. */
++extern "C" EMSCRIPTEN_KEEPALIVE int g2e_jauges() {
++	const auto& g = g2e::commandes();
++
++	auto borne = [](const int n) {
++		return std::clamp(n, 0, 1023);
++	};
++
++	return borne(g.sante) | (borne(g.energie) << 10) | (borne(g.endurance) << 20);
++}
++
++/*
++	Game2Earn : le joystick de visée (visee.h). x et y entre -1 et 1 ; active à 0 quand le doigt est levé : le réticule reste
++	alors où il est. aide : la force de l'aide à la visée, de 0 à 1.
++*/
++extern "C" EMSCRIPTEN_KEEPALIVE void g2e_viser_vers(const double x, const double y, const int active, const double aide) {
++	auto& v = g2e::visee();
++	v.active = active != 0;
++	v.x = static_cast<float>(x);
++	v.y = static_cast<float>(y);
++	v.aide = static_cast<float>(aide);
++
++	if (!v.active) {
++		v.prete = false;
++		v.cible = 0;
++	}
++}
++
++/* Game2Earn : l'état du match en JSON (vide : pas de match). La page le lit deux fois par seconde. */
++extern "C" EMSCRIPTEN_KEEPALIVE const char* g2e_etat_match() {
++	return g2e::etat_match().c_str();
++}
++
+ bool platform_disables_chat() {
+ 	return web_cg_disable_chat();
+ }
+@@ -6522,6 +6561,10 @@ work_result work(
+ 	) {
+ 		const config_json_table& viewing_config = result.viewing_config;
+ 
++#if PLATFORM_WEB
++		g2e::preparer_visee(get_viewed_character(), get_nonzoomedout_visible_world_area(viewing_config));
++#endif
++
+ 		setup.control(result.motions);
+ 		setup.control(result.intents);
+ 

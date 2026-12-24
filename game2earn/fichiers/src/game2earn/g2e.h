@@ -3,7 +3,9 @@
 	Game2Earn : le jeu dans la plateforme Game2Earn (sa page, dans un cadre du site).
 
 	Avant le démarrage du jeu, la page (cmake/web/assets/g2e-plateforme.js) écrit :
-	  /g2e/session.txt    lignes « clé=valeur » : actif, contexte (entrainement, defi, tournoi), langue, mot_de_passe ;
+	  /g2e/session.txt    lignes « clé=valeur » : actif, contexte (entrainement, defi, tournoi), langue, mot_de_passe,
+	                      camp (metropolis ou resistance : entrer directement dans ce camp, contre les bots), barre (la page
+	                      affiche le temps et le score) ;
 	  /g2e/traduction.txt paires de lignes : le texte anglais du jeu, puis sa traduction (« \n » écrit « \\n »).
 
 	Sans ces fichiers (jeu hors de la plateforme, serveur), rien ne change : actif() est faux et tr() rend le texte tel quel.
@@ -38,6 +40,8 @@ namespace g2e {
 		std::string contexte;
 		std::string langue = "en";
 		std::string mot_de_passe;
+		std::string camp;
+		bool barre = false;
 		table_type traductions;
 	};
 
@@ -83,6 +87,8 @@ namespace g2e {
 			else if (cle == "contexte") e.contexte = valeur;
 			else if (cle == "langue") e.langue = valeur;
 			else if (cle == "mot_de_passe") e.mot_de_passe = valeur;
+			else if (cle == "camp") e.camp = valeur;
+			else if (cle == "barre") e.barre = valeur == "1";
 		}
 
 		if (e.actif) {
@@ -162,11 +168,55 @@ namespace g2e {
 		int grenades = 0;
 		bool couteaux = false;
 		int armes = 0;
+		bool automatique = false;
+		int sante = 0;
+		int energie = 0;
+		int endurance = 0;
 	};
 
 	inline commandes_type& commandes() {
 		static commandes_type c;
 		return c;
+	}
+
+	/*
+		La visée au joystick (visee.h). x et y : direction et force (0 à 1) données par la page ; aide : 0 (aucune) à 1.
+		En retour : la place du réticule autour du personnage (pixels du monde), et cible : 0 personne, 1 un ennemi visible
+		près de la direction visée, 2 un ennemi dans la ligne de tir.
+	*/
+	struct visee_type {
+		bool active = false;
+		float x = 0.f;
+		float y = 0.f;
+		float aide = 0.f;
+
+		bool prete = false;
+		float reticule_x = 0.f;
+		float reticule_y = 0.f;
+		int cible = 0;
+	};
+
+	inline visee_type& visee() {
+		static visee_type v;
+		return v;
+	}
+
+	/* L'état du match en JSON (scores, temps, joueurs), écrit par view/mode_gui/arena/arena_mode_gui.cpp pour la page. */
+	inline std::string& etat_match() {
+		static std::string e;
+		return e;
+	}
+
+	inline std::string json(const std::string_view texte) {
+		std::string r = "\"";
+
+		for (const char c : texte) {
+			if (c == '"' || c == '\\') { r += '\\'; r += c; }
+			else if (static_cast<unsigned char>(c) < 0x20) { r += ' '; }
+			else { r += c; }
+		}
+
+		return r + "\"";
 	}
 
 	/* Le jeu tourne-t-il dans Game2Earn ? */
@@ -176,6 +226,11 @@ namespace g2e {
 
 	inline bool entrainement() {
 		return etat().contexte == "entrainement";
+	}
+
+	/* La page affiche elle-même le temps et le score, dans sa barre. */
+	inline bool barre_de_la_page() {
+		return etat().actif && etat().barre;
 	}
 
 	inline std::string tr(const std::string& texte) {
