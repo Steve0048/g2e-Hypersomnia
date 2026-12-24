@@ -229,11 +229,22 @@ function g2e_chargement_finir() {
 function g2e_chargement_suivre() {
   var debut = performance.now();
   var images = 0;
-  var voir = function () {
+  var arrive = 0;
+  var calmes = 0;
+  var avant = 0;
+  var voir = function (t) {
     if (!g2e_chargement.el) return;
     images++;
+    calmes = t - avant < 26 ? calmes + 1 : 0;
+    avant = t;
     var m = g2e_etat.module;
     var enJeu = m && typeof m._g2e_en_jeu === "function" && m._g2e_en_jeu() === 1;
+    // Les toutes premières images saccadent (le navigateur finit de préparer le moteur) : l'écran de chargement les cache, deux
+    // secondes et demie au plus, sauf dans un défi.
+    if (enJeu && g2e_chargement.genre !== "defi") {
+      if (!arrive) { arrive = t; calmes = 0; }
+      enJeu = calmes >= 15 || t - arrive > 2500;
+    }
     if (enJeu || (g2e_chargement.genre === "defi" && images > 20) || performance.now() - debut > 60000) {
       // Deux images de plus : la première est encore noire.
       return requestAnimationFrame(function () { requestAnimationFrame(g2e_chargement_finir); });

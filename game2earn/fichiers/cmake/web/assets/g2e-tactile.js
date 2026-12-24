@@ -270,7 +270,7 @@ function g2e_creer_interface() {
     '<label><span>' + g2e_dit("Musique", "Music") + '</span><input type="checkbox" data-reglage="musique"></label>' +
     "<h3>" + g2e_dit("Boutons", "Buttons") + "</h3><p>" + g2e_dit("Glisse un bouton pour le déplacer. Touche-le pour régler sa taille.", "Drag a button to move it. Tap it to change its size.") + "</p>" +
     '<label><span>' + g2e_dit("Taille du bouton", "Button size") + '</span><input type="range" data-reglage="taille" min="0.6" max="1.8" step="0.05"></label>' +
-    '<div class="actions"><a data-action="defaut">' + g2e_dit("Par défaut", "Reset") + '</a><a data-action="fini" class="ok">' + g2e_dit("Terminé", "Done") + "</a></div></div>";
+    '<p data-fluide></p><div class="actions"><a data-action="defaut">' + g2e_dit("Par défaut", "Reset") + '</a><a data-action="fini" class="ok">' + g2e_dit("Terminé", "Done") + "</a></div></div>";
   document.body.appendChild(racine);
 
   var q = function (s) { return racine.querySelector(s); };
@@ -334,6 +334,9 @@ function g2e_creer_interface() {
     q('[data-reglage="taille"]').value = (o && o.s) || 1;
     q('[data-reglage="taille"]').disabled = !choisi;
     Array.prototype.forEach.call(racine.querySelectorAll("[data-tir]"), function (a) { a.classList.toggle("pris", a.getAttribute("data-tir") === reglages.tir); });
+    var f = g2e_tactile.mesure;
+    var u = function (n, d) { return n.toFixed(d || 0).replace(".", g2e_dit(",", ".")); };
+    q("[data-fluide]").textContent = f ? g2e_dit("Fluidité", "Smoothness") + g2e_dit(" : ", ": ") + u(f.ips) + g2e_dit(" images par seconde, écran ", " frames per second, screen ") + u(f.ecran) + " Hz, " + g2e_dit("calcul ", "work ") + u(f.travail) + " ms, " + g2e_dit("netteté ", "sharpness ") + u(f.finesse, 2) + g2e_dit(", allègement ", ", lightening ") + f.charge : "";
     q("[data-explique]").textContent = {
       auto: g2e_dit("Vise un ennemi : ton arme tire toute seule.", "Aim at an enemy: your weapon fires by itself."),
       bord: g2e_dit("Pousse le joystick de visée jusqu'au bord pour tirer.", "Push the aim stick all the way to fire."),
@@ -689,8 +692,11 @@ function g2e_creer_interface() {
 
 var G2E_MANETTE = { 0: "esquive", 1: "interagir", 2: "recharger", 3: "arme", 4: "bombe", 5: "acheter", 6: "tir2", 7: "tir", 8: "scores", 9: "pause" };
 var g2e_manette_vise = false;
+// Demander la liste des manettes prend du temps à chaque image : sans manette, on ne la demande qu'une fois par seconde.
+var g2e_manette_tours = 0;
 
 function g2e_manette() {
+  if (!g2e_tactile.manette && ++g2e_manette_tours % 60) return;
   var manettes = navigator.getGamepads ? navigator.getGamepads() : [];
   var p = null;
   for (var i = 0; i < manettes.length; i++) if (manettes[i] && manettes[i].connected && manettes[i].buttons.length > 9) { p = manettes[i]; break; }
@@ -744,8 +750,9 @@ function g2e_ecran_tactile() {
 // Sur un écran tactile, l'image est calculée à 1,5 fois la taille de la page au plus (au lieu de 3 sur bien des
 // téléphones). Si le téléphone n'arrive pas à suivre, on la calcule un peu moins fine, tant que cela aide vraiment.
 var G2E_FINESSES = [1.5, 1.25, 1.05, 0.9];
-var G2E_FINESSE_CLE = "g2e-hypersomnia-finesse";
-var g2e_image = { niveau: 0, depart: 0, debut: 0, images: 0, travail: 0, avant: 0, fige: false, essai: 0, joue: 0, lent: 0, derniere: 0 };
+// Le « 2 » : le moteur a été allégé depuis, ce qu'un appareil avait retenu avant ne vaut plus.
+var G2E_FINESSE_CLE = "g2e-hypersomnia-finesse2";
+var g2e_image = { niveau: 0, depart: 0, debut: 0, images: 0, tard: 0, duree: 0, travail: 0, avant: 0, fige: false, essai: 0, joue: 0, lent: 0, derniere: 0 };
 
 // La finesse trouvée la dernière fois sert dès le départ. Une fois sur huit, on retente un cran au-dessus : une partie
 // jouée téléphone chaud ou batterie faible ne condamne pas les suivantes.
@@ -794,14 +801,23 @@ function g2e_taille_canvas() {
   }
 }
 
-// Moins de 52 images par seconde parce que le calcul lui-même est trop long (13 ms ou plus par image) : baisser la finesse
-// n'y ferait rien. Le moteur s'allège alors d'un cran (g2e.h, allegement), après cinq secondes de suite, et s'en souvient ;
-// une partie sur huit retente un cran au-dessus.
-var G2E_CHARGE_CLE = "g2e-hypersomnia-charge";
-var g2e_charge = { niveau: 0, suite: 0 };
+// --- La fluidité : un rythme régulier, puis le plus rapide possible ---------------------------------------------------------
+//
+// L'écran s'allume à pas fixes (60, 90 ou 120 fois par seconde). Une image prête trop tard attend le pas suivant : un jeu qui
+// oscille entre 40 et 60 images par seconde montre des images qui durent 17 ms puis 33 ms, et l'œil voit des saccades. Une image
+// tous les deux pas, toujours, paraît bien plus fluide. On compte donc les images en retard, et on agit sur ce qui les retarde :
+//   1. le calcul est trop long : le moteur s'allège (g2e.h, allegement) ;
+//   2. l'affichage est trop lent : l'image est calculée un peu moins fine ;
+//   3. rien n'y fait : on passe à une image tous les deux pas (ou trois à 90 Hz, quatre à 120 Hz, jamais moins de 30 par
+//      seconde), et on retente le rythme supérieur quand le calcul laisse de la marge.
+// L'appareil s'en souvient d'une partie à l'autre.
+var G2E_CHARGE_CLE = "g2e-hypersomnia-charge2";
+var G2E_RYTHME_CLE = "g2e-hypersomnia-rythme";
+var g2e_charge = { niveau: 0 };
+var g2e_travail = { total: 0, debut: 0, vu: 0, periode: 1000 / 60, pas: 1, images: 0, tard: 0, duree: 0, tours: 0, ecarts: [], change: 0, patience: 20000, tente: false, voulu: 0 };
 
 function g2e_appliquer_charge(module) {
-  if (typeof module._g2e_alleger === "function") module._g2e_alleger(g2e_charge.niveau);
+  if (module && typeof module._g2e_alleger === "function") module._g2e_alleger(g2e_charge.niveau);
 }
 
 (function () {
@@ -809,16 +825,15 @@ function g2e_appliquer_charge(module) {
     var garde = JSON.parse(localStorage.getItem(G2E_CHARGE_CLE) || "{}");
     var n = Math.max(0, Math.min(2, Math.floor(Number(garde.niveau) || 0)));
     var parties = (Math.floor(Number(garde.parties)) || 0) + 1;
+    // Une partie sur huit retente un cran au-dessus : un téléphone chaud ce jour-là ne condamne pas les suivantes.
     if (n > 0 && parties % 8 === 0) n--;
     g2e_charge.niveau = n;
     localStorage.setItem(G2E_CHARGE_CLE, JSON.stringify({ niveau: n, parties: parties }));
+    g2e_travail.voulu = Math.max(0, Math.min(34, Number(localStorage.getItem(G2E_RYTHME_CLE)) || 0));
   } catch (_) {}
 })();
 
-function g2e_adapter_charge(ips, travail) {
-  g2e_charge.suite = ips < 52 && travail >= 13 ? g2e_charge.suite + 1 : 0;
-  if (g2e_charge.suite < 2 || g2e_charge.niveau >= 2) return;
-  g2e_charge.suite = 0;
+function g2e_alleger_plus() {
   g2e_charge.niveau++;
   g2e_appliquer_charge(g2e_tactile.module);
   try {
@@ -827,79 +842,140 @@ function g2e_adapter_charge(ips, travail) {
   } catch (_) {}
 }
 
-// Toutes les 2,5 secondes de jeu : moins de 52 images par seconde alors que le calcul du jeu laisse de la marge, c'est
-// l'affichage qui peine. On baisse la finesse d'un cran ; si cela n'a rien changé, on la remet et on n'y touche plus.
-function g2e_adapter_finesse(t) {
+// Le plus petit et le plus grand nombre de pas de l'écran par image. À 120 Hz, une image sur deux au moins : le jeu avance à 60
+// pas par seconde, et la batterie tient bien mieux.
+function g2e_pas_min() { return Math.max(1, Math.floor(1000 / 60 / g2e_travail.periode + 0.15)); }
+function g2e_pas_max() { return Math.max(g2e_pas_min(), Math.floor(34 / g2e_travail.periode)); }
+
+function g2e_regler_pas(pas, t) {
+  var r = g2e_travail;
+  r.pas = Math.max(g2e_pas_min(), Math.min(g2e_pas_max(), pas));
+  r.change = t;
+  try { localStorage.setItem(G2E_RYTHME_CLE, r.pas > g2e_pas_min() ? String(Math.round(r.pas * r.periode)) : "0"); } catch (_) {}
+}
+
+// La durée d'un pas de l'écran : les plus courts écarts entre deux appels. Elle peut changer en pleine partie (bien des
+// téléphones passent de 120 à 60 Hz) ; on n'accepte un écran plus lent que si le calcul n'y est pour rien.
+function g2e_mesurer_ecran(travail) {
+  var r = g2e_travail;
+  var e = r.ecarts.slice().sort(function (a, b) { return a - b; });
+  var p = e[Math.floor(e.length * 0.12)];
+  r.ecarts.length = 0;
+  if (p < 5) return;
+  var change = p < r.periode * 0.85 || (p > r.periode * 1.18 && p < 17.6 && travail < p * 0.6);
+  if (!change && r.connu) return;
+  var duree = r.connu ? r.pas * r.periode : r.voulu;
+  if (change) r.periode = p;
+  r.connu = true;
+  r.pas = Math.max(g2e_pas_min(), Math.min(g2e_pas_max(), Math.round(duree / r.periode)));
+}
+
+// Toutes les secondes et demie de jeu.
+function g2e_adapter(t) {
   var m = g2e_image;
-  // Les huit premières secondes ne comptent pas : le moteur chauffe (premiers sons, premiers effets), et changer la taille
-  // de l'image à ce moment-là ajoutait un arrêt d'un quart de seconde à chaque début de partie.
+  var r = g2e_travail;
+  // Les trois premières secondes ne comptent pas : le moteur chauffe (premiers sons, premiers effets), et changer la taille de
+  // l'image à ce moment-là ajoutait un arrêt d'un quart de seconde à chaque début de partie.
   if (m.derniere && t - m.derniere < 400) m.joue += t - m.derniere;
-  if (m.joue < 8000) {
-    m.derniere = t;
+  var arret = t - m.derniere > 400;
+  m.derniere = t;
+  if (m.joue < 3000) return void (m.debut = 0);
+  if (!m.debut || arret) {
+    m.debut = t;
+    m.images = r.images;
+    m.tard = r.tard;
+    m.duree = r.duree;
+    m.travail = r.total;
     return;
   }
-  if (!m.debut || t - m.derniere > 400) {
-    m.debut = t;
-    m.images = 0;
-    m.travail = g2e_travail.total;
-  }
-  m.derniere = t;
-  m.images++;
-  if (t - m.debut < 2500) return;
-  var ips = (m.images * 1000) / (t - m.debut);
-  var travail = (g2e_travail.total - m.travail) / m.images;
+  if (t - m.debut < 1500) return;
+  var images = r.images - m.images;
   m.debut = 0;
-  g2e_adapter_charge(ips, travail);
-  g2e_tactile.mesure = { ips: ips, travail: travail, finesse: g2e_finesse(), charge: g2e_charge.niveau };
-  if (m.fige || !g2e_tactile.ecranTactile) return;
-  m.lent = ips < 52 && travail < 15 ? m.lent + 1 : 0;
+  if (images < 20) return;
+  var ips = (images * 1000) / (r.duree - m.duree);
+  var travail = (r.total - m.travail) / images;
+  var tard = (r.tard - m.tard) / images;
+  var tactile = g2e_tactile.ecranTactile;
+  var budget = tactile ? r.pas * r.periode : 1000 / 60;
+  g2e_tactile.mesure = { ips: ips, travail: travail, finesse: g2e_finesse(), charge: g2e_charge.niveau, pas: r.pas, ecran: 1000 / r.periode, tard: tard };
+  var mauvais = tactile ? tard > 0.14 : ips < 52;
+
   if (m.essai) {
-    var gagne = ips > m.avant * 1.08;
     m.essai = 0;
-    if (!gagne) {
+    // Une image moins fine n'a rien changé : on la remet, et on n'y touche plus.
+    if (tard > m.avant * 0.7) {
       m.niveau--;
       m.fige = true;
-      g2e_garder_finesse();
-      return;
     }
     g2e_garder_finesse();
+    if (m.fige) return;
   }
+  if (!mauvais) {
+    m.lent = 0;
+    if (tactile && r.pas > g2e_pas_min() && travail < 0.6 * (r.pas - 1) * r.periode && t - r.change > r.patience) {
+      g2e_regler_pas(r.pas - 1, t);
+      r.tente = true;
+    }
+    return;
+  }
+  m.lent++;
+  var ralentir = function () {
+    if (!tactile || r.pas >= g2e_pas_max()) return;
+    // Le rythme supérieur vient d'échouer : on attendra deux fois plus avant de le retenter.
+    if (r.tente && t - r.change < 20000) r.patience = Math.min(r.patience * 2, 240000);
+    r.tente = false;
+    m.lent = 0;
+    g2e_regler_pas(r.pas + 1, t);
+  };
+  // À 90 images par seconde, 11 ms par image : peu de téléphones y arrivent. 45, régulières, avant de rien enlever au jeu.
+  if (tactile && budget < 15 && r.pas < g2e_pas_max()) return ralentir();
+  if (travail > 0.7 * budget && g2e_charge.niveau < 2) {
+    m.lent = 0;
+    m.joue = 2200;
+    return g2e_alleger_plus();
+  }
+  if (m.lent < 2 && tard < 0.2) return;
   // Deux crans au plus par partie : le texte du jeu garde la taille choisie au départ (work.cpp, polices).
-  // Cinq secondes de suite, pas une seule : un à-coup passager ne justifie pas de refaire l'image.
-  if (m.lent >= 2 && m.niveau < Math.min(m.depart + 2, G2E_FINESSES.length - 1)) {
-    m.avant = ips;
+  if (tactile && travail < 0.8 * budget && !m.fige && m.niveau < Math.min(m.depart + 2, G2E_FINESSES.length - 1)) {
+    m.avant = tard;
     m.essai = 1;
     m.lent = 0;
     m.niveau++;
-    // La seconde du changement de taille ne compte pas : son à-coup ferait croire que la baisse n'a rien donné.
-    m.joue = 7000;
+    // Le moment du changement de taille ne compte pas : son à-coup ferait croire que la baisse n'a rien donné.
+    m.joue = 2200;
+    return;
   }
+  ralentir();
 }
 
-// Le temps de calcul du moteur à chaque image, et sa cadence : sur un écran à 120 Hz, une image sur deux suffit (le jeu
-// avance à 60 pas par seconde), et la batterie tient bien mieux.
-var g2e_travail = { total: 0, ecart: 0, tours: 0, saut: false };
+// Chaque image du moteur : son rythme, son retard, son temps de calcul. « debut » est l'instant où l'écran a demandé l'image :
+// le moteur y place tout ce qui bouge (g2e.h, heure_image).
 (function () {
   var demander = window.requestAnimationFrame.bind(window);
-  var avant = 0;
   window.requestAnimationFrame = function (f) {
     return demander(function appel(t) {
       if (f.g2e) return f(t);
-      if (avant) {
-        var e = t - avant;
-        if (e > 0 && e < 40) g2e_travail.ecart += (e - g2e_travail.ecart) * 0.05;
+      var r = g2e_travail;
+      var e = t - r.vu;
+      r.vu = t;
+      if (e > 0 && e < 60) r.ecarts.push(e);
+      if (r.ecarts.length >= 60) g2e_mesurer_ecran(r.tours ? r.recent : 0);
+      if (g2e_tactile.ecranTactile && r.pas > 1 && t - r.debut < (r.pas - 0.5) * r.periode) return demander(appel);
+      var ecart = t - r.debut;
+      if (r.debut && ecart < 400) {
+        r.images++;
+        r.duree += ecart;
+        if (ecart > (r.pas + 0.5) * r.periode) r.tard++;
       }
-      avant = t;
-      g2e_travail.tours++;
-      if (g2e_tactile.ecranTactile && g2e_travail.tours > 120 && g2e_travail.ecart < 9.2) {
-        g2e_travail.saut = !g2e_travail.saut;
-        if (g2e_travail.saut) return demander(appel);
-      }
+      r.debut = t;
+      r.tours++;
       var d = performance.now();
       try {
         f(t);
       } finally {
-        g2e_travail.total += performance.now() - d;
+        d = performance.now() - d;
+        r.total += d;
+        r.recent = r.recent ? r.recent + (d - r.recent) * 0.05 : d;
       }
     });
   };
@@ -927,7 +1003,7 @@ function g2e_tactile_demarrer(module) {
       if (!enJeu && g2e_tactile.toutLacher) g2e_tactile.toutLacher();
     }
     if (enJeu) {
-      g2e_adapter_finesse(t);
+      g2e_adapter(t);
       if (racine && !racine.classList.contains("edition")) g2e_tactile.image(t, dt);
     }
     g2e_suivre_taille();

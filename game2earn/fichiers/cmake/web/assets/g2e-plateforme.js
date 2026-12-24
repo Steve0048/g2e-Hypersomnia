@@ -271,9 +271,23 @@ function g2e_alleger_son() {
     de(ctx).forEach(function (src) { AL.updateSourceGlobal(src); });
   };
 
+  // La place de chaque son et celle du joueur changent plusieurs fois par image, et chaque changement refait tous les calculs :
+  // on les note, et on les applique ensemble une quarantaine de fois par seconde, entre deux images.
+  var placer = AL.updateSourceSpace;
+  AL.updateSourceSpace = function (src) {
+    if (src.panner && src.state === EN_LECTURE) src.g2ePlace = true;
+  };
   var ecoute = AL.updateListenerSpace;
-  AL.updateListenerSpace = function (ctx) {
-    ecoute({ audioCtx: ctx.audioCtx, listener: ctx.listener, sources: { values: function () { return de(ctx).values(); } } });
+  AL.updateListenerSpace = function (ctx) { ctx.g2eEcoute = true; };
+  var placer_tout = function (ctx) {
+    var bouge = ctx.g2eEcoute;
+    ctx.g2eEcoute = false;
+    if (bouge) ecoute({ audioCtx: ctx.audioCtx, listener: ctx.listener, sources: { values: function () { return []; } } });
+    de(ctx).forEach(function (src) {
+      if (!src.panner || !(bouge || src.g2ePlace)) return;
+      src.g2ePlace = false;
+      placer(src);
+    });
   };
 
   // Chaque source en réserve restait branchée sur la sortie du navigateur, même muette : quatre mille branchements que son
@@ -304,7 +318,7 @@ function g2e_alleger_son() {
     // Une source au repos a pu manquer un réglage général : elle le reçoit en repartant.
     if (etat === EN_LECTURE) {
       AL.updateSourceGlobal(src);
-      AL.updateSourceSpace(src);
+      if (src.panner) placer(src);
       brancher(src);
     }
     changer(src, etat);
@@ -314,6 +328,10 @@ function g2e_alleger_son() {
   };
   AL.scheduleContextAudio = function (ctx) {
     var t = performance.now();
+    if (!ctx.g2ePlaces || t - ctx.g2ePlaces > 20) {
+      ctx.g2ePlaces = t;
+      placer_tout(ctx);
+    }
     if (ctx.g2eFile && t - ctx.g2eFile < 50) return;
     ctx.g2eFile = t;
     if (document.visibilityState !== "visible") return;

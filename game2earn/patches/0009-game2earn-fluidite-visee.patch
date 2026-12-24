@@ -621,7 +621,7 @@ index 4788fc0..7b233b0 100644
  					return get_total_local_player_entropy(in);
  				};
 diff --git a/src/application/setups/server/server_setup.cpp b/src/application/setups/server/server_setup.cpp
-index 72dbe6d..1167032 100644
+index 72dbe6d..3c871db 100644
 --- a/src/application/setups/server/server_setup.cpp
 +++ b/src/application/setups/server/server_setup.cpp
 @@ -17,6 +17,9 @@
@@ -664,6 +664,26 @@ index 72dbe6d..1167032 100644
  			cmd.added_player = add_player_input {
  				get_integrated_player_id(),
  				integrated_client_vars.get_nickname(),
+@@ -5275,6 +5294,19 @@ message_handler_result server_setup::handle_rcon_payload(
+ }
+ 
+ void server_setup::handle_client_messages() {
++#if PLATFORM_WEB
++	/*
++		Game2Earn : contre les bots, le serveur est dans la page et personne ne s'y connecte. Relever un réseau vide à chaque
++		pas coûtait une fraction de chaque image : une fois par seconde suffit.
++	*/
++
++	static unsigned pas_sans_reseau = 0;
++
++	if (g2e::actif() && is_integrated() && pas_sans_reseau++ % 60 != 0) {
++		return;
++	}
++#endif
++
+ 	auto& message_handler = *this;
+ 	/*
+ 		A ranked match that waits for nobody: a new client is told the match is in progress - one of its players who
 diff --git a/src/augs/audio/sound_buffer.cpp b/src/augs/audio/sound_buffer.cpp
 index 66cab84..d94bdb1 100644
 --- a/src/augs/audio/sound_buffer.cpp
