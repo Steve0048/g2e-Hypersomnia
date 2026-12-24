@@ -1016,7 +1016,7 @@ index d57fa8a..f880311 100644
  					}
  
 diff --git a/src/view/mode_gui/arena/arena_mode_gui.cpp b/src/view/mode_gui/arena/arena_mode_gui.cpp
-index 920f97f..cff10c9 100644
+index 920f97f..3d678a2 100644
 --- a/src/view/mode_gui/arena/arena_mode_gui.cpp
 +++ b/src/view/mode_gui/arena/arena_mode_gui.cpp
 @@ -470,6 +470,10 @@ void arena_gui_state::draw_mode_gui(
@@ -1211,6 +1211,19 @@ index 920f97f..cff10c9 100644
  		if (cinematic) {
  			if (prediction.play_unpredictable) {
  				draw_scoreboard();
+@@ -1793,7 +1882,11 @@ void arena_gui_state::draw_mode_gui(
+ 				draw_text_indicator_at(warning, where);
+ 			}
+ 
+-			draw_death_summary();
++			/* Game2Earn : au bilan (mi-temps, fin), la carte de la page prend la place de l'encart d'élimination. */
++			if (!g2e::barre_de_la_page() || typed_mode.get_state() != arena_mode_state::MATCH_SUMMARY) {
++				draw_death_summary();
++			}
++
+ 			draw_scoreboard();
+ 
+ 			if (spectator_gui_drawn) {
 diff --git a/src/view/mode_gui/arena/arena_scoreboard_gui.cpp b/src/view/mode_gui/arena/arena_scoreboard_gui.cpp
 index 60c7522..c1772af 100644
 --- a/src/view/mode_gui/arena/arena_scoreboard_gui.cpp
