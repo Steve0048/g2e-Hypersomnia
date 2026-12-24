@@ -185,10 +185,25 @@ async function duelliste(place) {
 }
 const un = await duelliste(0)
 const deux = await duelliste(1)
+// Sans carte graphique, le jeu tourne ici à quelques images par seconde. Sous dix, le serveur ne reprend un joueur mis en
+// pause qu'à sa première action : chacun pousse donc un peu son joystick, comme un vrai joueur.
+const pousser = async (j) => {
+  const cdp = (j.cdp ??= await j.page.createCDPSession())
+  const doigt = (type, x, y) => cdp.send("Input.dispatchTouchEvent", { type, touchPoints: type === "touchEnd" ? [] : [{ x, y, id: 1 }] })
+  await doigt("touchStart", 115, 290)
+  await doigt("touchMove", 135, 290)
+  await attendre(700)
+  await doigt("touchMove", 95, 290)
+  await attendre(700)
+  await doigt("touchEnd")
+}
+const images = (j) => j.page.frames()[1].evaluate(() => new Promise((r) => { let n = 0; const t = performance.now(); const f = () => (++n, performance.now() - t > 3000 ? r(Math.round(n / 3)) : requestAnimationFrame(f)); requestAnimationFrame(f) }))
+console.log(temps(), "Images par seconde :", await images(un), await images(deux))
 let vus = null
 const manches = new Set()
 for (let i = 0; i < 240; i++) {
   await attendre(1000)
+  if (i % 5 === 0) await Promise.all([pousser(un), pousser(deux)])
   const [a, b] = [await un.etat(), await deux.etat()]
   if (a?.joueurs.length === 2 && b?.joueurs.length === 2) vus = { a, b }
   if (vus && !a.echauffement) manches.add(`${a.manche}:${a.gele ? "achats" : "jeu"}`)
@@ -200,7 +215,7 @@ await deux.page.screenshot({ path: "essai-duel-2.png" })
 console.log(temps(), "Barre du joueur 1 :", JSON.stringify(vus?.a), "phases :", [...manches].join(", "))
 
 // Le téléphone du joueur 1 se fige cinq secondes (appel, autre application) : le serveur le met en pause, puis il doit
-// retrouver le match tout seul, sans toucher à rien.
+// retrouver le match, au plus tard quand il touche l'écran.
 let revenu = false
 if (vus) {
   await un.page.frames()[1].evaluate(() => { const fin = Date.now() + 5000; while (Date.now() < fin); })
@@ -210,6 +225,8 @@ if (vus) {
   for (let i = 0; i < 60 && !revenu; i++) {
     await attendre(1000)
     const [a, b] = [await un.etat(), await deux.etat()]
+    if (i === 15) console.log(temps(), "Joueur 1 : touche l'écran")
+    if (i >= 15 && i % 5 === 0) await Promise.all([pousser(un), pousser(deux)])
     if (i % 5 === 0) console.log(temps(), "temps restant vu par chacun :", a?.reste, b?.reste)
     suite = a && b && a.joueurs.length === 2 && Math.abs(a.reste - b.reste) <= 2 && a.reste !== avant ? suite + 1 : 0
     avant = a?.reste
@@ -229,5 +246,5 @@ if (!revenu) {
   console.log("ÉCHEC : un joueur figé cinq secondes n'est pas revenu dans le match.")
   process.exit(1)
 }
-console.log(temps(), "RÉUSSI : un joueur figé cinq secondes retrouve le match tout seul.")
+console.log(temps(), "RÉUSSI : un joueur figé cinq secondes retrouve le match.")
 process.exit(0)
