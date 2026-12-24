@@ -172,6 +172,7 @@ function g2e_style() {
     "@keyframes g2e-surgit{from{transform:scale(.5);opacity:0}to{transform:scale(1);opacity:var(--op)}}",
     // La disposition : tous les boutons, à déplacer, et le panneau des réglages.
     "#g2e-tactile.edition{background:rgba(4,7,14,.55)}",
+    "#g2e-tactile.edition~#g2e-barre,body:has(#g2e-tactile.edition) #g2e-barre{visibility:hidden}",
     "#g2e-tactile.edition button{opacity:1;border-style:dashed;display:flex}",
     "#g2e-tactile.edition button.choisi{border-color:#8fd0ff;border-style:solid;box-shadow:0 0 0 3px rgba(143,208,255,.4)}",
     "#g2e-edition{display:none;position:absolute;left:max(14px,env(safe-area-inset-left));top:50%;transform:translateY(-50%);width:min(44vw,372px);max-height:calc(100vh - 20px);overflow:auto;box-sizing:border-box;",

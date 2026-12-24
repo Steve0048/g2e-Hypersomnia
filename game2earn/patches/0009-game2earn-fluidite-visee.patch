@@ -319,6 +319,38 @@ index 72dbe6d..f6caf98 100644
  			cmd.added_player = add_player_input {
  				get_integrated_player_id(),
  				integrated_client_vars.get_nickname(),
+diff --git a/src/augs/misc/measurements.h b/src/augs/misc/measurements.h
+index 3923977..8d016a9 100644
+--- a/src/augs/misc/measurements.h
++++ b/src/augs/misc/measurements.h
+@@ -10,6 +10,9 @@
+ #include "augs/misc/scope_guard.h"
+ 
+ namespace augs {
++	/* Game2Earn : les durées relevées à chaque image ne servent qu'aux écrans de mise au point ; coupées, l'image coûte moins. */
++	inline bool mesurer_les_durees = true;
++
+ 	template <class derived, class T = double>
+ 	class measurements {
+ 	protected:
+@@ -147,10 +150,16 @@ namespace augs {
+ 		using base::measure;
+ 
+ 		void start() {
+-			tm.reset();
++			if (mesurer_les_durees) {
++				tm.reset();
++			}
+ 		}
+ 
+ 		void stop() {
++			if (!mesurer_les_durees) {
++				return;
++			}
++
+ 			measure(tm.get<std::chrono::seconds>());
+ 		}
+ 	};
 diff --git a/src/game/inferred_caches/physics_world_cache.cpp b/src/game/inferred_caches/physics_world_cache.cpp
 index e7b49aa..cbb3b46 100644
 --- a/src/game/inferred_caches/physics_world_cache.cpp
@@ -409,7 +441,7 @@ index d57fa8a..249121f 100644
  					}
  
 diff --git a/src/view/mode_gui/arena/arena_mode_gui.cpp b/src/view/mode_gui/arena/arena_mode_gui.cpp
-index 920f97f..d9f44a6 100644
+index 920f97f..a079357 100644
 --- a/src/view/mode_gui/arena/arena_mode_gui.cpp
 +++ b/src/view/mode_gui/arena/arena_mode_gui.cpp
 @@ -470,6 +470,10 @@ void arena_gui_state::draw_mode_gui(
@@ -423,7 +455,42 @@ index 920f97f..d9f44a6 100644
  		draw_text_indicator_at(colored(val, col), game_screen_top);
  	};
  
-@@ -839,7 +843,7 @@ void arena_gui_state::draw_mode_gui(
+@@ -656,9 +660,19 @@ void arena_gui_state::draw_mode_gui(
+ 
+ 			const auto killed_color = rgba(255, 50, 50, 255);
+ 
+-			auto total_subtext = colored(std::string("  ") + killed_you_str, killed_color);
++			/* Game2Earn : une phrase courte, qui se traduit d'un bloc (« t'a éliminé, BAKA-47 »). */
++			const bool phrase_courte = g2e::actif();
+ 
+-			if (!tool_name.empty()) {
++			auto total_subtext = phrase_courte
++				? colored(std::string("  ") + g2e::tr(is_suicide ? "eliminated yourself" : "eliminated you"), killed_color)
++				: colored(std::string("  ") + killed_you_str, killed_color)
++			;
++
++			if (phrase_courte && !tool_name.empty()) {
++				total_subtext += colored("  ", white);
++				total_subtext += colored(tool_name, cyan);
++			}
++			else if (!tool_name.empty()) {
+ 				total_subtext += colored(" with ", killed_color);
+ 
+ 				if (owner_str.size() > 0) {
+@@ -674,6 +688,12 @@ void arena_gui_state::draw_mode_gui(
+ 				const auto text_col = rgba(150, 150, 150, 255);
+ 				const auto stat_col = white;
+ 
++				if (phrase_courte) {
++					return colored(std::string("\n") + g2e::tr(std::string(preffix).substr(1)), text_col)
++						+ colored(typesafe_sprintf(g2e::tr(o.hits == 1 ? "%x HP in %x hit" : "%x HP in %x hits"), static_cast<int>(o.hp_loss), o.hits), stat_col)
++					;
++				}
++
+ 				auto total_stats_text = colored(preffix, text_col);
+ 
+ 				total_stats_text += colored(typesafe_sprintf("%x dmg ", static_cast<int>(o.applied_damage)), stat_col);
+@@ -839,7 +859,7 @@ void arena_gui_state::draw_mode_gui(
  
  			// TODO: fix this for varying icon sizes
  
@@ -432,7 +499,7 @@ index 920f97f..d9f44a6 100644
  				auto general_drawer = get_drawer();
  				const auto& stats = p->stats;
  
-@@ -1260,7 +1264,7 @@ void arena_gui_state::draw_mode_gui(
+@@ -1260,7 +1280,7 @@ void arena_gui_state::draw_mode_gui(
  				pen.y = in.screen_size.y - hud_pad - corner_occupied;
  			}
  			else {
@@ -441,7 +508,16 @@ index 920f97f..d9f44a6 100644
  			}
  
  			for (std::size_t n = starting_i; n < kos.size(); ++n) {
-@@ -1624,7 +1628,7 @@ void arena_gui_state::draw_mode_gui(
+@@ -1603,7 +1623,7 @@ void arena_gui_state::draw_mode_gui(
+ 					draw_text_indicator_at(val2, one_sixth_t + font.metrics.get_height());
+ 				}
+ 			}
+-			else {
++			else if (!g2e::barre_de_la_page()) {
+ 				draw_warmup_indicator(colored("WARMUP", white), colored(format_mins_secs(c), white));
+ 			}
+ 		};
+@@ -1624,7 +1644,7 @@ void arena_gui_state::draw_mode_gui(
  				if (!last || warmup_left > *last || warmup.requested.empty()) {
  					last = std::nullopt;
  
@@ -450,7 +526,7 @@ index 920f97f..d9f44a6 100644
  					warmup.current.clear();
  
  					populator = std::make_unique<augs::populate_with_delays_impl>(default_popul);
-@@ -1777,6 +1781,66 @@ void arena_gui_state::draw_mode_gui(
+@@ -1777,6 +1797,67 @@ void arena_gui_state::draw_mode_gui(
  			}
  		};
  
@@ -472,6 +548,7 @@ index 920f97f..d9f44a6 100644
 +
 +				e += ",\"echauffement\":";
 +				e += now_is_warmup ? "true" : "false";
++				e += ",\"avant\":" + std::to_string(std::max(0, static_cast<int>(std::ceil(warmup_left))));
 +				e += ",\"gele\":" + std::to_string(std::max(0, static_cast<int>(std::ceil(typed_mode.get_freeze_seconds_left(mode_input)))));
 +				e += ",\"reste\":" + std::to_string(std::max(0, static_cast<int>(std::ceil(typed_mode.get_round_seconds_left(mode_input)))));
 +				e += ",\"bombe\":" + std::to_string(std::max(0, static_cast<int>(std::ceil(typed_mode.get_critical_seconds_left(mode_input)))));
@@ -517,8 +594,32 @@ index 920f97f..d9f44a6 100644
  		if (cinematic) {
  			if (prediction.play_unpredictable) {
  				draw_scoreboard();
+diff --git a/src/view/viewables/streaming/viewables_streaming.cpp b/src/view/viewables/streaming/viewables_streaming.cpp
+index ce4dfae..2f024fd 100644
+--- a/src/view/viewables/streaming/viewables_streaming.cpp
++++ b/src/view/viewables/streaming/viewables_streaming.cpp
+@@ -21,6 +21,7 @@
+ #include "augs/misc/scope_guard.h"
+ 
+ #include "augs/templates/resource_workers.h"
++#include "game2earn/g2e.h"
+ 
+ #if PLATFORM_WEB && !WEB_SINGLETHREAD
+ #include "augs/templates/main_thread_queue.h"
+@@ -178,7 +179,10 @@ void viewables_streaming::load_all(const viewables_load_input in) {
+ 				});
+ 			}
+ 
+-			if (gui_fonts != now_loaded_gui_font_defs) {
++			/* Game2Earn : comparer cinq chemins de polices à chaque image coûte ; elles ne changent pas en jeu. */
++			static unsigned image_des_polices = 0;
++
++			if ((!g2e::actif() || image_des_polices++ % 64 == 0) && gui_fonts != now_loaded_gui_font_defs) {
+ 				new_atlas_required = true;
+ 			}
+ 
 diff --git a/src/work.cpp b/src/work.cpp
-index a48a5ce..3ce35a2 100644
+index a48a5ce..9dc98eb 100644
 --- a/src/work.cpp
 +++ b/src/work.cpp
 @@ -82,6 +82,9 @@
@@ -602,7 +703,15 @@ index a48a5ce..3ce35a2 100644
  		apply_account_profile();
  
  		if (settings_gui.avatar_changed) {
-@@ -6522,6 +6570,10 @@ work_result work(
+@@ -4206,6 +4254,7 @@ work_result work(
+ 		LOG("Launched mode: %x", augs::enum_to_string(mode));
+ 
+ 		if (g2e::actif()) {
++			augs::mesurer_les_durees = false;
+ 			LOG("Game2Earn: contexte %x, langue %x, %x traductions.", g2e::etat().contexte, g2e::etat().langue, g2e::etat().traductions.size());
+ 		}
+ 
+@@ -6522,6 +6571,10 @@ work_result work(
  	) {
  		const config_json_table& viewing_config = result.viewing_config;
  
@@ -613,7 +722,7 @@ index a48a5ce..3ce35a2 100644
  		setup.control(result.motions);
  		setup.control(result.intents);
  
-@@ -7095,6 +7147,10 @@ work_result work(
+@@ -7095,6 +7148,10 @@ work_result work(
  
  				g2e::en_jeu() = in_direct_gameplay;
  

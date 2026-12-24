@@ -254,7 +254,7 @@ function g2e_barre_montrer() {
   var temps = r.querySelector(".score i");
   var petit = "";
   var grand = "";
-  if (e.echauffement) grand = g2e_dit("Prêt", "Ready");
+  if (e.echauffement) { grand = e.avant ? g2e_minutes(e.avant) : g2e_dit("Prêt", "Ready"); petit = g2e_dit("échauffement", "warmup"); }
   else if (e.bombe) { grand = g2e_minutes(e.bombe); petit = g2e_dit("bombe", "bomb"); }
   else if (e.gele) { grand = g2e_minutes(e.gele); petit = g2e_dit("achats", "buy"); }
   else { grand = g2e_minutes(e.reste); petit = g2e_dit("manche ", "round ") + (e.manche + 1); }
