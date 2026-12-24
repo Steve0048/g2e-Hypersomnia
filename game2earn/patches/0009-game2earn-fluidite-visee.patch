@@ -483,7 +483,7 @@ index 00f44aa..fbe9c63 100644
  
  		/*
 diff --git a/src/application/setups/client/client_setup.cpp b/src/application/setups/client/client_setup.cpp
-index 661a3bc..674ff5c 100644
+index 661a3bc..eb24d05 100644
 --- a/src/application/setups/client/client_setup.cpp
 +++ b/src/application/setups/client/client_setup.cpp
 @@ -61,6 +61,7 @@
@@ -535,7 +535,21 @@ index 661a3bc..674ff5c 100644
  	augs::network::enable_detailed_logs(true);
  
  	auto connect_identity = client_connect_identity();
-@@ -2065,12 +2092,16 @@ custom_imgui_result client_setup::perform_custom_imgui(
+@@ -1321,6 +1348,13 @@ bool client_setup::try_load_arena_according_to(const server_public_vars& new_var
+ }
+ 
+ net_time_t client_setup::get_current_time() {
++#if PLATFORM_WEB
++	/* Game2Earn : une seule heure par image (voir g2e::heure_image). */
++	if (const auto heure = g2e::heure_image(); heure > 0.0) {
++		return heure;
++	}
++#endif
++
+ 	return augs::high_precision_secs();
+ }
+ 
+@@ -2065,12 +2099,16 @@ custom_imgui_result client_setup::perform_custom_imgui(
  				the game never connects then - said so, with Retry.
  			*/
  
@@ -553,7 +567,7 @@ index 661a3bc..674ff5c 100644
  			if (ImGui::Button("Retry")) {
  				return custom_imgui_result::RETRY;
  			}
-@@ -2130,7 +2161,7 @@ custom_imgui_result client_setup::perform_custom_imgui(
+@@ -2130,7 +2168,7 @@ custom_imgui_result client_setup::perform_custom_imgui(
  				text("Lost connection to the server.");
  			}
  			else if (state == C::NETCODE_NEGOTIATING_CONNECTION) {
@@ -562,7 +576,7 @@ index 661a3bc..674ff5c 100644
  
  				/*
  					What the handshake learned - each only a hint, but better than a bare timeout.
-@@ -2251,6 +2282,10 @@ custom_imgui_result client_setup::perform_custom_imgui(
+@@ -2251,6 +2289,10 @@ custom_imgui_result client_setup::perform_custom_imgui(
  				*/
  
  				if (!failed_on_list_key()) {
@@ -574,7 +588,7 @@ index 661a3bc..674ff5c 100644
  						return custom_imgui_result::RETRY;
  					}
 diff --git a/src/application/setups/client/client_setup.h b/src/application/setups/client/client_setup.h
-index 4788fc0..74635a7 100644
+index 4788fc0..7b233b0 100644
 --- a/src/application/setups/client/client_setup.h
 +++ b/src/application/setups/client/client_setup.h
 @@ -553,7 +553,7 @@ class client_setup :
@@ -586,8 +600,28 @@ index 4788fc0..74635a7 100644
  					};
  
  					return entropy.unpack(mode_id_to_entity_id, get_settings_for);
+@@ -883,7 +883,18 @@ public:
+ 			update_stats(in.network_stats);
+ 		}
+ 		else {
+-			if (client_time < current_time) {
++			/*
++				Game2Earn : un seul pas par image, et un téléphone sous 60 images par seconde envoyait moins de commandes que le
++				serveur n'en joue : le joueur avançait par saccades. Jusqu'à deux pas par image, soit 30 images par seconde.
++			*/
++
++#if PLATFORM_WEB
++			const int pas_au_plus = 2;
++#else
++			const int pas_au_plus = 1;
++#endif
++
++			for (int pas = 0; pas < pas_au_plus && client_time < current_time && !downloading; ++pas) {
+ 				auto local_entropy_provider = [&]() {
+ 					return get_total_local_player_entropy(in);
+ 				};
 diff --git a/src/application/setups/server/server_setup.cpp b/src/application/setups/server/server_setup.cpp
-index 72dbe6d..f6caf98 100644
+index 72dbe6d..1167032 100644
 --- a/src/application/setups/server/server_setup.cpp
 +++ b/src/application/setups/server/server_setup.cpp
 @@ -17,6 +17,9 @@
@@ -600,7 +634,21 @@ index 72dbe6d..f6caf98 100644
  #include "application/config_json_table.h"
  #include "developer_keys.h"
  
-@@ -4231,6 +4234,15 @@ void server_setup::rechoose_arena() {
+@@ -3584,6 +3587,13 @@ std::string server_setup::describe_client(const client_id_type id) const {
+ }
+ 
+ net_time_t server_setup::get_current_time() {
++#if PLATFORM_WEB
++	/* Game2Earn : une seule heure par image (voir g2e::heure_image). */
++	if (const auto heure = g2e::heure_image(); heure > 0.0) {
++		return heure;
++	}
++#endif
++
+ 	return augs::high_precision_secs();
+ }
+ 
+@@ -4231,6 +4241,15 @@ void server_setup::rechoose_arena() {
  #endif
  			}
  
@@ -742,6 +790,481 @@ index 90cf18f..cd03571 100644
  constexpr std::size_t SOUNDS_SOURCES_IN_POOL = 4000;
 +#endif
  
+diff --git a/src/augs/graphics/renderer_backend.cpp b/src/augs/graphics/renderer_backend.cpp
+index 13913ea..b388f57 100644
+--- a/src/augs/graphics/renderer_backend.cpp
++++ b/src/augs/graphics/renderer_backend.cpp
+@@ -1,5 +1,6 @@
+ #include <cstddef>
+ #include <cstdint>
++#include <vector>
+ #include "augs/log_direct.h"
+ #include "augs/graphics/renderer_backend.h"
+ #include "augs/graphics/OpenGL_includes.h"
+@@ -62,8 +63,96 @@ namespace augs {
+ 			GLuint special_buffer_id = 0xdeadbeef;
+ 			GLuint imgui_elements_id = 0xdeadbeef;
+ 			GLuint vao_buffer = 0xdeadbeef;
++
++#if USE_BUFFER_SUB_DATA
++			/*
++				Game2Earn : tous les sommets d'une image partent en un seul envoi, et chaque dessin en lit sa part. Avant, chaque
++				dessin (une centaine par image) réécrivait le même tampon alors que la carte graphique le lisait encore : une puce de
++				téléphone attend alors, ou recopie tout le tampon à chaque fois.
++			*/
++
++			struct place {
++				const void* source = nullptr;
++				uint32_t premier = 0;
++			};
++
++			GLuint flux_vao = 0;
++			GLuint flux_sommets_id = 0;
++			GLuint flux_speciaux_id = 0;
++
++			GLuint quad_vao = 0;
++			GLuint quad_id = 0;
++
++			std::vector<vertex> sommets;
++			std::vector<special> speciaux;
++			std::vector<place> places;
++
++			const place* trouver(const void* const source) const {
++				for (const auto& p : places) {
++					if (p.source == source) {
++						return std::addressof(p);
++					}
++				}
++
++				return nullptr;
++			}
++
++			void placer(const void* const source, const std::size_t combien) {
++				const auto debut = reinterpret_cast<const vertex*>(source);
++
++				places.push_back({ source, static_cast<uint32_t>(sommets.size()) });
++				sommets.insert(sommets.end(), debut, debut + combien);
++			}
++#endif
+ 		};
+ 
++#if USE_BUFFER_SUB_DATA
++		/* Game2Earn : les dessins d'une commande, dans l'ordre où ils se font. */
++		template <class C, class F>
++		static void chaque_dessin(const C& cmd, const dedicated_buffers& dedicated, F f) {
++			auto des_tampons = [&](const auto& buffers) {
++				if (const auto n = buffers.lines.size(); n > 0) {
++					drawcall_command d;
++					d.lines = buffers.lines.data();
++					d.count = n;
++					f(d);
++				}
++
++				if (const auto n = buffers.triangles.size(); n > 0) {
++					drawcall_command d;
++					d.triangles = buffers.triangles.data();
++					d.count = n;
++
++					if (buffers.specials.size() > 0) {
++						d.specials = buffers.specials.data();
++					}
++
++					f(d);
++				}
++			};
++
++			if constexpr(same<C, drawcall_command>) {
++				if (cmd.count > 0) {
++					f(cmd);
++				}
++			}
++			else if constexpr(same<C, drawcall_custom_buffer_command>) {
++				if (cmd.buffer.size() > 0) {
++					drawcall_command d;
++					d.triangles = cmd.buffer.data();
++					d.count = cmd.buffer.size();
++					f(d);
++				}
++			}
++			else if constexpr(same<C, drawcall_dedicated_command>) {
++				des_tampons(dedicated[cmd.type]);
++			}
++			else if constexpr(same<C, drawcall_dedicated_vector_command>) {
++				des_tampons(dedicated[cmd.type][cmd.index]);
++			}
++		}
++#endif
++
+ 		renderer_backend::~renderer_backend() = default;
+ 
+ 		renderer_backend::renderer_backend() : platform(std::make_unique<renderer_backend::platform_data>()) {
+@@ -158,6 +247,41 @@ namespace augs {
+ 
+ 			GL_CHECK(glBindBuffer(GL_ARRAY_BUFFER, platform->special_buffer_id));
+ 			GL_CHECK(glBufferData(GL_ARRAY_BUFFER, sizeof(special) * 3 * 10000, nullptr, get_gl_draw_mode()));
++
++			/* Game2Earn : le tampon unique de l'image (voir platform_data), et le rectangle plein écran, qui ne change jamais. */
++
++			GL_CHECK(glGenVertexArrays(1, &platform->flux_vao));
++			GL_CHECK(glBindVertexArray(platform->flux_vao));
++
++			GL_CHECK(glGenBuffers(1, &platform->flux_sommets_id));
++			GL_CHECK(glBindBuffer(GL_ARRAY_BUFFER, platform->flux_sommets_id));
++
++			GL_CHECK(glEnableVertexAttribArray(static_cast<int>(vertex_attribute::position)));
++			GL_CHECK(glEnableVertexAttribArray(static_cast<int>(vertex_attribute::texcoord)));
++			GL_CHECK(glEnableVertexAttribArray(static_cast<int>(vertex_attribute::color)));
++
++			GL_CHECK(glVertexAttribPointer(static_cast<int>(vertex_attribute::position), 2, GL_FLOAT, GL_FALSE, sizeof(vertex), nullptr));
++			GL_CHECK(glVertexAttribPointer(static_cast<int>(vertex_attribute::texcoord), 2, GL_FLOAT, GL_FALSE, sizeof(vertex), reinterpret_cast<char*>(sizeof(float) * 2)));
++			GL_CHECK(glVertexAttribPointer(static_cast<int>(vertex_attribute::color), 4, GL_UNSIGNED_BYTE, GL_TRUE, sizeof(vertex), reinterpret_cast<char*>(sizeof(float) * 2 + sizeof(float) * 2)));
++
++			GL_CHECK(glGenBuffers(1, &platform->flux_speciaux_id));
++			GL_CHECK(glBindBuffer(GL_ARRAY_BUFFER, platform->flux_speciaux_id));
++			GL_CHECK(glVertexAttribPointer(static_cast<int>(vertex_attribute::special), sizeof(special) / sizeof(float), GL_FLOAT, GL_FALSE, sizeof(special), nullptr));
++
++			{
++				const float coins[] = { 1.f, 1.f, 1.f, 0.f, 0.f, 0.f, 0.f, 0.f, 0.f, 1.f, 1.f, 1.f };
++
++				GL_CHECK(glGenVertexArrays(1, &platform->quad_vao));
++				GL_CHECK(glBindVertexArray(platform->quad_vao));
++				GL_CHECK(glGenBuffers(1, &platform->quad_id));
++				GL_CHECK(glBindBuffer(GL_ARRAY_BUFFER, platform->quad_id));
++				GL_CHECK(glBufferData(GL_ARRAY_BUFFER, sizeof(coins), coins, GL_STATIC_DRAW));
++				GL_CHECK(glEnableVertexAttribArray(static_cast<int>(vertex_attribute::position)));
++				GL_CHECK(glVertexAttribPointer(static_cast<int>(vertex_attribute::position), 2, GL_FLOAT, GL_FALSE, 2 * sizeof(float), nullptr));
++			}
++
++			GL_CHECK(glBindVertexArray(platform->vao_buffer));
++			GL_CHECK(glBindBuffer(GL_ARRAY_BUFFER, platform->triangle_buffer_id));
+ #endif
+ 
+ #if BUILD_OPENGL
+@@ -253,12 +377,85 @@ namespace augs {
+ 			std::size_t cmd_i = 0;
+ 			int fb_height = -1;
+ 
++#if USE_BUFFER_SUB_DATA
++			auto& flux = *platform;
++
++			flux.sommets.clear();
++			flux.speciaux.clear();
++			flux.places.clear();
++
++			auto parcourir = [&](auto f) {
++				for (std::size_t i = 0; i < n; ++i) {
++					std::visit([&](const auto& typed_cmd) { chaque_dessin(typed_cmd, dedicated, f); }, c[i].payload);
++				}
++			};
++
++			/* Les dessins à attribut spécial d'abord : leurs sommets ont le même rang dans les deux tampons. */
++
++			parcourir([&](const drawcall_command& d) {
++				if (d.triangles && d.specials && !flux.trouver(d.triangles)) {
++					flux.placer(d.triangles, d.count * 3);
++					flux.speciaux.insert(flux.speciaux.end(), d.specials, d.specials + d.count * 3);
++				}
++			});
++
++			parcourir([&](const drawcall_command& d) {
++				if (d.triangles && !flux.trouver(d.triangles)) {
++					flux.placer(d.triangles, d.count * 3);
++				}
++
++				if (d.lines && !flux.trouver(d.lines)) {
++					flux.placer(d.lines, d.count * 2);
++				}
++			});
++
++			if (flux.sommets.size() > 0) {
++				GL_CHECK(glBindBuffer(GL_ARRAY_BUFFER, flux.flux_sommets_id));
++				GL_CHECK(glBufferData(GL_ARRAY_BUFFER, sizeof(vertex) * flux.sommets.size(), flux.sommets.data(), GL_STREAM_DRAW));
++			}
++
++			if (flux.speciaux.size() > 0) {
++				GL_CHECK(glBindBuffer(GL_ARRAY_BUFFER, flux.flux_speciaux_id));
++				GL_CHECK(glBufferData(GL_ARRAY_BUFFER, sizeof(special) * flux.speciaux.size(), flux.speciaux.data(), GL_STREAM_DRAW));
++			}
++
++			auto vao_lie = flux.vao_buffer;
++
++			auto lier = [&](const GLuint vao) {
++				if (vao_lie != vao) {
++					vao_lie = vao;
++					GL_CHECK(glBindVertexArray(vao));
++				}
++			};
++
++			auto dessiner = [&](const drawcall_command& d) {
++				lier(flux.flux_vao);
++
++				if (d.triangles) {
++					if (d.specials) {
++						enable_special_vertex_attribute();
++					}
++
++					GL_CHECK(glDrawArrays(GL_TRIANGLES, flux.trouver(d.triangles)->premier, d.count * 3));
++
++					if (d.specials) {
++						disable_special_vertex_attribute();
++					}
++				}
++
++				if (d.lines) {
++					GL_CHECK(glDrawArrays(GL_LINES, flux.trouver(d.lines)->premier, d.count * 2));
++				}
++			};
++#endif
++
+ 			for (std::size_t i = 0; i < n; ++i) {
+ 				const auto& cmd = c[i];
+ 
+ 				auto command_handler = [&](const auto& typed_cmd) {
+ 					using C = remove_cref<decltype(typed_cmd)>;
+ 
++#if !USE_BUFFER_SUB_DATA
+ 					auto perform_drawcall_for = [&](const auto& buffers) {
+ 						if (const auto lines_n = buffers.lines.size(); lines_n > 0) {
+ 							drawcall_command translated_cmd;
+@@ -282,10 +479,21 @@ namespace augs {
+ 							perform(translated_cmd);
+ 						}
+ 					};
++#endif
+ 
+ 					if constexpr(std::is_invocable_v<C, A>) {
+ 						typed_cmd(access);
+ 					}
++#if USE_BUFFER_SUB_DATA
++					else if constexpr(
++						same<C, drawcall_command>
++						|| same<C, drawcall_custom_buffer_command>
++						|| same<C, drawcall_dedicated_command>
++						|| same<C, drawcall_dedicated_vector_command>
++					) {
++						chaque_dessin(typed_cmd, dedicated, dessiner);
++					}
++#else
+ 					else if constexpr(same<C, drawcall_command>) {
+ 						perform(typed_cmd);
+ 					}
+@@ -306,7 +514,11 @@ namespace augs {
+ 						perform_drawcall_for(buffers);
+ 
+ 					}
++#endif
+ 					else if constexpr(same<C, setup_imgui_list>) {
++#if USE_BUFFER_SUB_DATA
++						lier(p.vao_buffer);
++#endif
+ 						cmd_list = typed_cmd.cmd_list;
+ 						fb_height = typed_cmd.fb_height;
+ 
+@@ -315,25 +527,17 @@ namespace augs {
+ 
+ 						GL_CHECK(glBindBuffer(GL_ARRAY_BUFFER, p.triangle_buffer_id));
+ #if USE_BUFFER_SUB_DATA
+-						if (platform->triangle_buffer_size < triangles_size) {
+-							platform->triangle_buffer_size = triangles_size;
+-
+-							GL_CHECK(glBufferData(GL_ARRAY_BUFFER, triangles_size, nullptr, get_gl_draw_mode()));
+-						}
+-#endif
+-
++						GL_CHECK(glBufferData(GL_ARRAY_BUFFER, triangles_size, (const GLvoid*)cmd_list->VtxBuffer.Data, GL_STREAM_DRAW));
++#else
+ 						buffer_data(GL_ARRAY_BUFFER, triangles_size, (const GLvoid*)cmd_list->VtxBuffer.Data, get_gl_draw_mode());
++#endif
+ 
+ 						GL_CHECK(glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, p.imgui_elements_id));
+ #if USE_BUFFER_SUB_DATA
+-						if (platform->elements_buffer_size < elements_size) {
+-							platform->elements_buffer_size = elements_size;
+-
+-							GL_CHECK(glBufferData(GL_ELEMENT_ARRAY_BUFFER, elements_size, nullptr, get_gl_draw_mode()));
+-						}
+-#endif
+-
++						GL_CHECK(glBufferData(GL_ELEMENT_ARRAY_BUFFER, elements_size, (const GLvoid*)cmd_list->IdxBuffer.Data, GL_STREAM_DRAW));
++#else
+ 						buffer_data(GL_ELEMENT_ARRAY_BUFFER, elements_size, (const GLvoid*)cmd_list->IdxBuffer.Data, get_gl_draw_mode());
++#endif
+ 
+ 						lists_to_delete.emplace_back(cmd_list);
+ 						cmd_i = 0;
+@@ -351,7 +555,14 @@ namespace augs {
+ 						using N = no_arg_command;
+ 
+ 						switch (typed_cmd) {
++#if USE_BUFFER_SUB_DATA
++							case N::FULLSCREEN_QUAD: 
++								lier(flux.quad_vao);
++								GL_CHECK(glDrawArrays(GL_TRIANGLES, 0, 6));
++								break;
++#else
+ 							case N::FULLSCREEN_QUAD: fullscreen_quad(); break;
++#endif
+ 							case N::CLEAR_CURRENT_FBO: clear_current_fbo(); break;
+ 							case N::SET_STANDARD_BLENDING: set_standard_blending(); break;
+ 							case N::SET_OVERWRITING_BLENDING: set_overwriting_blending(); break;
+@@ -373,6 +584,9 @@ namespace augs {
+ 
+ 							case N::IMGUI_CMD: {
+ 								ensure(fb_height > -1);
++#if USE_BUFFER_SUB_DATA
++								lier(p.vao_buffer);
++#endif
+ 								const auto& cc = cmd_list->CmdBuffer[cmd_i++];
+ 								const auto bounds = xywhi(
+ 									(int)cc.ClipRect.x, (int)(fb_height - cc.ClipRect.w), (int)(cc.ClipRect.z - cc.ClipRect.x), (int)(cc.ClipRect.w - cc.ClipRect.y)
+@@ -422,6 +636,10 @@ namespace augs {
+ 
+ 				std::visit(command_handler, cmd.payload);
+ 			}
++
++#if USE_BUFFER_SUB_DATA
++			lier(p.vao_buffer);
++#endif
+ #else
+ 			(void)c;
+ 			(void)n;
+@@ -543,6 +761,14 @@ namespace augs {
+ 		}
+ 
+ 		void renderer_backend::set_active_texture(const unsigned n) {
++			/* Game2Earn : chaque appel graphique traverse le navigateur ; ceux qui ne changent rien ne partent plus. */
++			static unsigned active = 0xdeadbeef;
++
++			if (active == n) {
++				return;
++			}
++
++			active = n;
+ 			GL_CHECK(glActiveTexture(GL_TEXTURE0 + n));
+ 			(void)n;
+ 		}
+diff --git a/src/augs/graphics/shader.cpp b/src/augs/graphics/shader.cpp
+index 152f9bc..34703b3 100644
+--- a/src/augs/graphics/shader.cpp
++++ b/src/augs/graphics/shader.cpp
+@@ -1,3 +1,5 @@
++#include <algorithm>
++#include <cstring>
+ #include "augs/log.h"
+ #include "augs/graphics/shader.h"
+ #include "augs/ensure.h"
+@@ -254,25 +256,59 @@ namespace augs {
+ #endif
+ 		}
+ 
++		/* Game2Earn : le programme en service, pour ne pas le redemander. */
++		static GLuint programme_en_service = 0;
++
+ 		void shader_program::destroy() {
+ 			if (built) {
+ 				built = false;
+ 
++				if (programme_en_service == id) {
++					programme_en_service = 0;
++				}
++
+ 				GL_CHECK(glDeleteProgram(id));
+ 			}
+ 		}
+ 
+ 		void shader_program::set_current_to_none_impl(backend_access) {
++			programme_en_service = 0;
+ 			GL_CHECK(glUseProgram(0));
+ 		}
+ 
+ 		bool shader_program::set_as_current_impl(backend_access) const {
+-			GL_CHECK(glUseProgram(id));
++			if (programme_en_service != id) {
++				programme_en_service = id;
++				GL_CHECK(glUseProgram(id));
++			}
++
+ 			return true;
+ 		}
+ 		
+ 		void shader_program::perform(backend_access, const set_uniform_command& cmd) const {
+ 			auto uniform_setter = [&](const auto& typed_payload){
++				using T = std::decay_t<decltype(typed_payload)>;
++				static_assert(sizeof(T) <= 16 && std::is_trivially_copyable_v<T>);
++
++				if (programme_en_service == id) {
++					reglage_envoye nouveau;
++					nouveau.id = cmd.uniform_id;
++					nouveau.type = cmd.payload.index();
++					std::memcpy(nouveau.octets.data(), std::addressof(typed_payload), sizeof(T));
++
++					const auto it = std::find_if(envoyes.begin(), envoyes.end(), [&](const auto& e) { return e.id == nouveau.id; });
++
++					if (it == envoyes.end()) {
++						envoyes.push_back(nouveau);
++					}
++					else if (*it == nouveau) {
++						return;
++					}
++					else {
++						*it = nouveau;
++					}
++				}
++
+ 				set_uniform(cmd.uniform_id, typed_payload);
+ 			};
+ 
+@@ -280,6 +316,14 @@ namespace augs {
+ 		}
+ 
+ 		void shader_program::perform(backend_access, const set_projection_command& cmd) const {
++			if (programme_en_service == id) {
++				if (projection_envoyee == cmd.payload) {
++					return;
++				}
++
++				projection_envoyee = cmd.payload;
++			}
++
+ 			set_projection(cmd.payload);
+ 		}
+ 
+diff --git a/src/augs/graphics/shader.h b/src/augs/graphics/shader.h
+index 7200f6c..4022138 100644
+--- a/src/augs/graphics/shader.h
++++ b/src/augs/graphics/shader.h
+@@ -1,6 +1,8 @@
+ #pragma once
+ #include <string>
+ #include <array>
++#include <vector>
++#include <optional>
+ 
+ #include "augs/graphics/rgba.h"
+ #include "augs/templates/settable_as_current_mixin.h"
+@@ -65,6 +67,22 @@ namespace augs {
+ 
+ 			enum_array<GLint, common_uniform_name> uniform_map;
+ 
++			/*
++				Game2Earn : ce que le programme a déjà reçu. Une centaine de réglages par image étaient renvoyés à l'identique, et
++				chacun traverse le navigateur.
++			*/
++
++			struct reglage_envoye {
++				GLint id = -1;
++				std::size_t type = 0;
++				std::array<unsigned char, 16> octets = {};
++
++				bool operator==(const reglage_envoye&) const = default;
++			};
++
++			mutable std::vector<reglage_envoye> envoyes;
++			mutable std::optional<std::array<float, 16>> projection_envoyee;
++
+ #if STORE_SHADERS_IN_PROGRAM
+ 			shader vertex;
+ 			shader fragment;
 diff --git a/src/augs/misc/measurements.h b/src/augs/misc/measurements.h
 index 3923977..8d016a9 100644
 --- a/src/augs/misc/measurements.h
@@ -2333,7 +2856,7 @@ index ce4dfae..74666fb 100644
  
  		auto make_sound_loading_input = [&](const sound_definition& def) {
 diff --git a/src/work.cpp b/src/work.cpp
-index a48a5ce..bfd51eb 100644
+index a48a5ce..ace1797 100644
 --- a/src/work.cpp
 +++ b/src/work.cpp
 @@ -82,6 +82,9 @@
@@ -2346,7 +2869,19 @@ index a48a5ce..bfd51eb 100644
  #include "application/main/favorite_servers.h"
  #include "application/setups/client/connect_target.h"
  #include "application/main/server_key.h"
-@@ -332,7 +335,8 @@ extern "C" EMSCRIPTEN_KEEPALIVE int g2e_en_jeu() {
+@@ -266,6 +269,11 @@ EM_JS(void, call_get_user_geolocation, (), {
+ extern augs::mutex open_url_on_main_lk;
+ extern std::string open_url_on_main;
+ 
++/* Game2Earn : le temps écoulé, en millisecondes, depuis que l'écran a demandé l'image en cours (g2e-tactile.js). */
++EM_JS(double, g2e_age_image, (), {
++	return typeof g2e_travail === "object" && g2e_travail.debut ? performance.now() - g2e_travail.debut : 0;
++});
++
+ EM_JS(void, call_openUrl, (const char* newPath), {
+ 	openUrl(newPath);
+ });
+@@ -332,7 +340,8 @@ extern "C" EMSCRIPTEN_KEEPALIVE int g2e_en_jeu() {
  	1 connu (relevé de moins d'une demi-seconde), 2 interagir, 4 acheter, 8 porte la bombe, 16 arme à feu en main,
  	32 à 224 : ce que tient la main principale (0 rien, 1 arme à feu, 2 arme blanche, 3 grenade, 4 bombe) multiplié par 32,
  	256 à 3840 : les grenades (explosive, PED, aveuglante, interférence) multipliées par 256, 4096 un couteau à lancer,
@@ -2356,7 +2891,7 @@ index a48a5ce..bfd51eb 100644
  */
  extern "C" EMSCRIPTEN_KEEPALIVE int g2e_commandes() {
  	const auto& g = g2e::commandes();
-@@ -350,9 +354,82 @@ extern "C" EMSCRIPTEN_KEEPALIVE int g2e_commandes() {
+@@ -350,9 +359,82 @@ extern "C" EMSCRIPTEN_KEEPALIVE int g2e_commandes() {
  		| (g.grenades << 8)
  		| (g.couteaux ? 4096 : 0)
  		| (g.armes >= 2 ? 8192 : 0)
@@ -2439,7 +2974,7 @@ index a48a5ce..bfd51eb 100644
  bool platform_disables_chat() {
  	return web_cg_disable_chat();
  }
-@@ -3456,6 +3533,13 @@ work_result work(
+@@ -3456,6 +3538,13 @@ work_result work(
  		settings_gui.current_account_id = current_account_id();
  		settings_gui.identity_error = identity->last_error;
  
@@ -2453,7 +2988,7 @@ index a48a5ce..bfd51eb 100644
  		apply_account_profile();
  
  		if (settings_gui.avatar_changed) {
-@@ -3731,15 +3815,19 @@ work_result work(
+@@ -3731,15 +3820,19 @@ work_result work(
  		}
  
  #if WEB_LOWEND
@@ -2475,7 +3010,7 @@ index a48a5ce..bfd51eb 100644
  #else
  		const auto& in_fonts = config.gui_fonts;
  #endif
-@@ -4206,6 +4294,7 @@ work_result work(
+@@ -4206,6 +4299,7 @@ work_result work(
  		LOG("Launched mode: %x", augs::enum_to_string(mode));
  
  		if (g2e::actif()) {
@@ -2483,7 +3018,7 @@ index a48a5ce..bfd51eb 100644
  			LOG("Game2Earn: contexte %x, langue %x, %x traductions.", g2e::etat().contexte, g2e::etat().langue, g2e::etat().traductions.size());
  		}
  
-@@ -4835,6 +4924,20 @@ work_result work(
+@@ -4835,6 +4929,20 @@ work_result work(
  		});
  	};
  
@@ -2504,7 +3039,7 @@ index a48a5ce..bfd51eb 100644
  	WEBSTATIC auto create_game_gui_deps = [&](const config_json_table& viewing_config) {
  		return game_gui_context_dependencies {
  			get_viewable_defs().image_definitions,
-@@ -5591,7 +5694,10 @@ work_result work(
+@@ -5591,7 +5699,10 @@ work_result work(
  #endif
  				if (ingame_menu.show) {
  					on_specific_setup([&](server_setup& server) {
@@ -2516,7 +3051,7 @@ index a48a5ce..bfd51eb 100644
  
  						if (!server.is_running()) {
  							ingame_menu.show = false;
-@@ -6522,6 +6628,10 @@ work_result work(
+@@ -6522,6 +6633,10 @@ work_result work(
  	) {
  		const config_json_table& viewing_config = result.viewing_config;
  
@@ -2527,7 +3062,32 @@ index a48a5ce..bfd51eb 100644
  		setup.control(result.motions);
  		setup.control(result.intents);
  
-@@ -7095,6 +7205,10 @@ work_result work(
+@@ -6936,7 +7051,24 @@ work_result work(
+ 			ingame_menu.root.scale = get_gui_fonts_ratio();
+ 			main_menu_gui.root.scale = get_gui_fonts_ratio();
+ 
++#if PLATFORM_WEB
++			/* Game2Earn : le temps entre deux images de l'écran, et non entre deux calculs (voir g2e::heure_image). */
++			const auto frame_delta = [&]() {
++				static double precedente = 0.0;
++
++				const auto mesure = frame_timer.extract_delta();
++				const auto heure = g2e::heure_image();
++				const auto avant = std::exchange(precedente, heure);
++
++				if (avant > 0.0 && heure >= avant) {
++					return augs::delta::from_milliseconds((heure - avant) * 1000.0);
++				}
++
++				return mesure;
++			}();
++#else
+ 			const auto frame_delta = frame_timer.extract_delta();
++#endif
+ 			const auto current_frame_num = current_frame.load();
+ 
+ 			/*
+@@ -7095,6 +7227,10 @@ work_result work(
  
  				g2e::en_jeu() = in_direct_gameplay;
  
@@ -2538,7 +3098,7 @@ index a48a5ce..bfd51eb 100644
  				/*
  					Top-level events, higher than IMGUI.
  				*/
-@@ -8658,7 +8772,16 @@ work_result work(
+@@ -8658,7 +8794,16 @@ work_result work(
  				last_gui_fonts_ratio = new_ratio;
  			}
  
@@ -2556,3 +3116,22 @@ index a48a5ce..bfd51eb 100644
  				if (when_last_gui_fonts_ratio_changed.get<std::chrono::seconds>() > 0.2) {
  					LOG_NVPS(loaded_gui_fonts_ratio, new_ratio);
  					loaded_gui_fonts_ratio = new_ratio;
+@@ -8745,6 +8890,18 @@ work_result work(
+ 	static auto main_loop_iter = [](void* arg) -> bool {
+ 		auto& mi = *reinterpret_cast<main_loop_input*>(arg);
+ 
++#if PLATFORM_WEB
++		{
++			static double derniere = 0.0;
++
++			const auto age = std::clamp(g2e_age_image(), 0.0, 100.0) / 1000.0;
++			derniere = std::max(derniere, augs::high_precision_secs() - age);
++			g2e::heure_image() = derniere;
++		}
++
++		auto fin_image = augs::scope_guard([]() { g2e::heure_image() = 0.0; });
++#endif
++
+ 		auto& buffer_swapper = mi.buffer_swapper;
+ 		auto& game_main_thread_synced_op = mi.game_main_thread_synced_op_fun;
+ 		auto& thread_pool = mi.thread_pool;

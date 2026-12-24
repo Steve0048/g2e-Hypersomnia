@@ -323,6 +323,17 @@ namespace g2e {
 		return niveau;
 	}
 
+	/*
+		L'heure de l'image en cours, en secondes (0 : hors d'une image). Le jeu place les personnages selon l'heure ; lue au
+		moment du dessin, elle varie de plusieurs millisecondes d'une image à l'autre avec le calcul, et les mouvements
+		tremblent même à 60 images par seconde. Pendant une image, tout le jeu lit donc la même heure : celle où l'écran l'a
+		demandée, qui avance à pas réguliers.
+	*/
+	inline double& heure_image() {
+		static double secondes = 0.0;
+		return secondes;
+	}
+
 	inline std::string tr(const std::string& texte) {
 		if (const auto t = trouver(texte)) {
 			return *t;
