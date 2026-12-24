@@ -169,6 +169,10 @@ async function duelliste(place) {
   const page = await nav.newPage()
   const erreurs = []
   page.on("pageerror", (e) => erreurs.push(String(e).slice(0, 200)))
+  page.on("console", (m) => {
+    const t = m.text()
+    if (/resync|unpause|snapshot|state from|kick|error|timed out|disconnect|WebRTC: State/i.test(t)) console.log(temps(), `[duel ${place + 1}]`, t.slice(0, 200))
+  })
   await page.setViewport({ width: 844, height: 390, isMobile: true, hasTouch: true })
   await page.goto("http://localhost:8765/banc.html", { waitUntil: "domcontentloaded" })
   await page.waitForFunction(() => window.journal.some((m) => m.type === "pret"), { timeout: 600_000, polling: 1000 })
@@ -188,11 +192,31 @@ for (let i = 0; i < 240; i++) {
   const [a, b] = [await un.etat(), await deux.etat()]
   if (a?.joueurs.length === 2 && b?.joueurs.length === 2) vus = { a, b }
   if (vus && !a.echauffement) manches.add(`${a.manche}:${a.gele ? "achats" : "jeu"}`)
+  if (i % 15 === 0) console.log(temps(), "barres :", ...[a, b].map((e) => (e ? `${e.joueurs.length} joueurs, échauffement ${e.echauffement}, reste ${e.reste}` : "aucune")))
   if ([...manches].some((m) => m.endsWith("jeu"))) break
 }
 await un.page.screenshot({ path: "essai-duel-1.png" })
 await deux.page.screenshot({ path: "essai-duel-2.png" })
 console.log(temps(), "Barre du joueur 1 :", JSON.stringify(vus?.a), "phases :", [...manches].join(", "))
+
+// Le téléphone du joueur 1 se fige cinq secondes (appel, autre application) : le serveur le met en pause, puis il doit
+// retrouver le match tout seul, sans toucher à rien.
+let revenu = false
+if (vus) {
+  await un.page.frames()[1].evaluate(() => { const fin = Date.now() + 5000; while (Date.now() < fin); })
+  console.log(temps(), "Joueur 1 : figé cinq secondes")
+  let avant = null
+  let suite = 0
+  for (let i = 0; i < 60 && !revenu; i++) {
+    await attendre(1000)
+    const [a, b] = [await un.etat(), await deux.etat()]
+    if (i % 5 === 0) console.log(temps(), "temps restant vu par chacun :", a?.reste, b?.reste)
+    suite = a && b && a.joueurs.length === 2 && Math.abs(a.reste - b.reste) <= 2 && a.reste !== avant ? suite + 1 : 0
+    avant = a?.reste
+    revenu = suite >= 4
+  }
+  await un.page.screenshot({ path: "essai-retour.png" })
+}
 await un.nav.close()
 await deux.nav.close()
 const camps = new Set((vus?.a.joueurs ?? []).map((j) => j.camp))
@@ -201,4 +225,9 @@ if (!vus || camps.size !== 2 || !manches.size || un.erreurs.length || deux.erreu
   process.exit(1)
 }
 console.log(temps(), "RÉUSSI : les deux joueurs se voient dans la barre, chacun dans son camp, et le match avance.")
+if (!revenu) {
+  console.log("ÉCHEC : un joueur figé cinq secondes n'est pas revenu dans le match.")
+  process.exit(1)
+}
+console.log(temps(), "RÉUSSI : un joueur figé cinq secondes retrouve le match tout seul.")
 process.exit(0)
