@@ -103,6 +103,14 @@ function g2e_boutique_fermer() {
   setTimeout(function () { g2e_touche("acheter", "boutique", false); }, 90);
 }
 
+// Une grenade achetée reste en main : à la fermeture, l'arme à feu revient, pour ne pas lancer en croyant tirer.
+function g2e_boutique_reprendre_arme() {
+  var m = g2e_tactile.module;
+  if (!m || !g2e_tactile.enJeu || ((m._g2e_commandes() >> 5) & 7) !== 3) return;
+  g2e_touche("arme", "boutique", true);
+  setTimeout(function () { g2e_touche("arme", "boutique", false); }, 90);
+}
+
 function g2e_boutique_articles(rayon) {
   var r = g2e_boutique.etat && g2e_boutique.etat.rayons.filter(function (x) { return x.nom === rayon; })[0];
   return r ? r.articles : [];
@@ -228,7 +236,10 @@ function g2e_boutique_lire() {
     if (texte) {
       try { g2e_boutique.etat = JSON.parse(texte); } catch (_) { return; }
       g2e_boutique_dessiner();
-    } else g2e_boutique.file = [];
+    } else {
+      g2e_boutique.file = [];
+      setTimeout(g2e_boutique_reprendre_arme, 300);
+    }
     r.hidden = !texte;
     document.body.classList.toggle("g2e-boutique-ouverte", !!texte);
   }
