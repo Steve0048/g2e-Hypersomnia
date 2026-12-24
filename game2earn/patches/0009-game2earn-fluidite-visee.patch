@@ -471,6 +471,85 @@ index e7b49aa..cbb3b46 100644
  
  	b2BlockAllocator& migrated_allocator = migrated_b2World.m_blockAllocator;
  
+diff --git a/src/game/modes/arena_mode.cpp b/src/game/modes/arena_mode.cpp
+index d19bbd7..f27fbe2 100644
+--- a/src/game/modes/arena_mode.cpp
++++ b/src/game/modes/arena_mode.cpp
+@@ -48,6 +48,7 @@ extern void yojimbo_random_bytes(uint8_t* data, int bytes);
+ #include "game/detail/sentience/sentience_logic.h"
+ #include "game/modes/detail/delete_with_held_items.hpp"
+ #include "game/modes/detail/hud_message_players.h"
++#include "game2earn/g2e.h"
+ #include "game/modes/mode_commands/translate_game_commands.h"
+ #include "test_scenes/test_scene_flavour_ids.h"
+ #include "test_scenes/test_scene_flavours.h"
+@@ -1638,33 +1639,33 @@ void arena_mode::count_knockout(const logic_step step, const input_type in, cons
+ 					auto preffix = std::string("");
+ 
+ 					if (ko.origin.circumstances.headshot) {
+-						preffix = "[color=orange]::HEADSHOT:: [/color]";
++						preffix = g2e::tr("[color=orange]::HEADSHOT:: [/color]");
+ 					}
+ 					else if (ko.origin.cause.is_humiliating(in.cosm)) {
+-						preffix = "[color=orange]HUMILIATION!!! [/color]";
++						preffix = g2e::tr("[color=orange]HUMILIATION!!! [/color]");
+ 					}
+ 
+ 					if (current_streak == nullptr && in.rules.view.past_all_streaks(num_kos)) {
+-						hud_message_1_player(step, preffix, typesafe_sprintf(" is on a killstreak with [color=orange]%x[/color] kills!", num_kos), find(ko.knockouter.id), true);
++						hud_message_1_player(step, preffix, typesafe_sprintf(g2e::tr(" is on a killstreak with [color=orange]%x[/color] kills!"), num_kos), find(ko.knockouter.id), true);
+ 						streak_messaged = true;
+ 					}
+ 
+ 					if (current_streak) {
+ 						play_sound_globally(step, current_streak->announcement_sound, never_predictable_v);
+-						hud_message_1_player(step, preffix, ": " + current_streak->message, find(ko.knockouter.id), true);
++						hud_message_1_player(step, preffix, ": " + g2e::tr(current_streak->message), find(ko.knockouter.id), true);
+ 					}
+ 					else if (ko.origin.circumstances.headshot) {
+ 						play_sound_for(in, step, battle_event::HEADSHOT, never_predictable_v);
+ 
+ 						if (!streak_messaged) {
+-							hud_message_2_players(step, "[color=orange]::HEADSHOT:: [/color]", " just owned ", " !", find(ko.knockouter.id), find(ko.victim.id), true);
++							hud_message_2_players(step, g2e::tr("[color=orange]::HEADSHOT:: [/color]"), g2e::tr(" just owned "), " !", find(ko.knockouter.id), find(ko.victim.id), true);
+ 						}
+ 					}
+ 					else if (ko.origin.cause.is_humiliating(in.cosm)) {
+ 						play_sound_for(in, step, battle_event::HUMILIATION, never_predictable_v);
+ 
+ 						if (!streak_messaged) {
+-							hud_message_2_players(step, "[color=orange]HUMILIATION!!! [/color]", " sliced and diced ", " !", find(ko.knockouter.id), find(ko.victim.id), true);
++							hud_message_2_players(step, g2e::tr("[color=orange]HUMILIATION!!! [/color]"), g2e::tr(" sliced and diced "), " !", find(ko.knockouter.id), find(ko.victim.id), true);
+ 						}
+ 					}
+ 				}
+@@ -1681,7 +1682,7 @@ void arena_mode::count_knockout(const logic_step step, const input_type in, cons
+ 
+ 		if (!had_first_blood) {
+ 			play_sound_for(in, step, battle_event::FIRST_BLOOD, never_predictable_v);
+-			hud_message_2_players(step, "[color=orange]FIRST BLOOD!![/color] ", " drew first blood on ", " !", find(ko.knockouter.id), find(ko.victim.id), true);
++			hud_message_2_players(step, g2e::tr("[color=orange]FIRST BLOOD!![/color] "), g2e::tr(" drew first blood on "), " !", find(ko.knockouter.id), find(ko.victim.id), true);
+ 
+ 			had_first_blood = true;
+ 		}
+@@ -1743,7 +1744,7 @@ void arena_mode::count_knockout(const logic_step step, const input_type in, cons
+ 					play_faction_sound_for(in, step, battle_event::ONE_VERSUS_MANY, victim_faction, never_predictable_v);
+ 
+ 					if (victim_faction_id.has_value()) {
+-						hud_message_1_player(step, "", typesafe_sprintf(" is clutching against [color=orange]%x[/color] enemies! [color=yellow]All depends on you![/color]", total_enemies), find(*victim_faction_id), true);
++						hud_message_1_player(step, "", typesafe_sprintf(g2e::tr(" is clutching against [color=orange]%x[/color] enemies! [color=yellow]All depends on you![/color]"), total_enemies), find(*victim_faction_id), true);
+ 					}
+ 				}
+ 				else if (any_enemy_has_nonzero) {
+@@ -1767,7 +1768,7 @@ void arena_mode::count_knockout(const logic_step step, const input_type in, cons
+ 							return "lightred";
+ 						};
+ 
+-						hud_message_2_players(step, "[color=yellow]..::THE FINAL DUEL::.. [/color]", typesafe_sprintf("[color=%x] (%x HP)[/color] VS ", get_hp_col(*victim_faction_hp), *victim_faction_hp), typesafe_sprintf("[color=%x] (%x HP)[/color] !", get_hp_col(enemy_hp), enemy_hp), find(*victim_faction_id), find(*enemy_id), true);
++						hud_message_2_players(step, g2e::tr("[color=yellow]..::THE FINAL DUEL::.. [/color]"), typesafe_sprintf(g2e::tr("[color=%x] (%x HP)[/color] VS "), get_hp_col(*victim_faction_hp), *victim_faction_hp), typesafe_sprintf(g2e::tr("[color=%x] (%x HP)[/color] !"), get_hp_col(enemy_hp), enemy_hp), find(*victim_faction_id), find(*enemy_id), true);
+ 
+ 					}
+ 				}
 diff --git a/src/make_canon_config.hpp b/src/make_canon_config.hpp
 index 224cbbc..713c98c 100644
 --- a/src/make_canon_config.hpp
@@ -852,7 +931,7 @@ index d57fa8a..f880311 100644
  					}
  
 diff --git a/src/view/mode_gui/arena/arena_mode_gui.cpp b/src/view/mode_gui/arena/arena_mode_gui.cpp
-index 920f97f..a079357 100644
+index 920f97f..1e4e3c7 100644
 --- a/src/view/mode_gui/arena/arena_mode_gui.cpp
 +++ b/src/view/mode_gui/arena/arena_mode_gui.cpp
 @@ -470,6 +470,10 @@ void arena_gui_state::draw_mode_gui(
@@ -937,7 +1016,18 @@ index 920f97f..a079357 100644
  					warmup.current.clear();
  
  					populator = std::make_unique<augs::populate_with_delays_impl>(default_popul);
-@@ -1777,6 +1797,67 @@ void arena_gui_state::draw_mode_gui(
+@@ -1690,6 +1710,10 @@ void arena_gui_state::draw_mode_gui(
+ 
+ 			if (win.was_set()) {
+ 				if (typed_mode.get_state() == arena_mode_state::MATCH_SUMMARY) {
++					if (g2e::barre_de_la_page()) {
++						return true;
++					}
++
+ 					const auto summary_secs_left = typed_mode.get_match_summary_seconds_left(mode_input);
+ 					const auto c = std::ceil(summary_secs_left);
+ 					auto secs_left_text = larger_colored(format_mins_secs(c), white);
+@@ -1777,6 +1801,71 @@ void arena_gui_state::draw_mode_gui(
  			}
  		};
  
@@ -963,6 +1053,10 @@ index 920f97f..a079357 100644
 +				e += ",\"gele\":" + std::to_string(std::max(0, static_cast<int>(std::ceil(typed_mode.get_freeze_seconds_left(mode_input)))));
 +				e += ",\"reste\":" + std::to_string(std::max(0, static_cast<int>(std::ceil(typed_mode.get_round_seconds_left(mode_input)))));
 +				e += ",\"bombe\":" + std::to_string(std::max(0, static_cast<int>(std::ceil(typed_mode.get_critical_seconds_left(mode_input)))));
++				/* La mi-temps (1) ou la fin du match (2), et le temps avant la suite. */
++				const bool bilan = typed_mode.get_state() == arena_mode_state::MATCH_SUMMARY;
++				e += ",\"bilan\":" + std::to_string(!bilan ? 0 : typed_mode.is_halftime_summary(mode_input) ? 1 : 2);
++				e += ",\"suite\":" + std::to_string(bilan ? std::max(0, static_cast<int>(std::ceil(typed_mode.get_match_summary_seconds_left(mode_input)))) : 0);
 +				e += ",\"manche\":" + std::to_string(typed_mode.get_current_round_number());
 +				e += ",\"economie\":";
 +				e += mode_input.rules.has_economy() ? "true" : "false";
@@ -1006,7 +1100,7 @@ index 920f97f..a079357 100644
  			if (prediction.play_unpredictable) {
  				draw_scoreboard();
 diff --git a/src/view/mode_gui/arena/arena_scoreboard_gui.cpp b/src/view/mode_gui/arena/arena_scoreboard_gui.cpp
-index 60c7522..c66f48e 100644
+index 60c7522..c1772af 100644
 --- a/src/view/mode_gui/arena/arena_scoreboard_gui.cpp
 +++ b/src/view/mode_gui/arena/arena_scoreboard_gui.cpp
 @@ -18,6 +18,7 @@
@@ -1017,7 +1111,17 @@ index 60c7522..c66f48e 100644
  #include "game/detail/entity_handle_mixins/for_each_slot_and_item.hpp"
  #include "augs/templates/logically_empty.h"
  
-@@ -143,7 +144,18 @@ void arena_scoreboard_gui::draw_gui(
+@@ -87,7 +88,8 @@ void arena_scoreboard_gui::draw_gui(
+ 
+ 	if constexpr(!std::is_same_v<M, test_mode>) {
+ 		if (typed_mode.get_state() == arena_mode_state::MATCH_SUMMARY) {
+-			force_show = true;
++			/* Game2Earn : la page montre elle-même le résultat (g2e-barre.js). */
++			force_show = !g2e::barre_de_la_page();
+ 		}
+ 
+ 		is_halftime = typed_mode.is_halftime_summary(mode_input);
+@@ -143,7 +145,18 @@ void arena_scoreboard_gui::draw_gui(
  	const auto font_h = in.gui_fonts.gui.metrics.get_height();
  	const auto cell_h = font_h + cell_pad.y * 2;
  
@@ -1037,7 +1141,7 @@ index 60c7522..c66f48e 100644
  	const auto window_name_size = calc_size(window_name);
  
  	const int num_participating_factions = 2;
-@@ -291,7 +303,11 @@ void arena_scoreboard_gui::draw_gui(
+@@ -291,7 +304,11 @@ void arena_scoreboard_gui::draw_gui(
  
  		const auto& clk = mode_input.cosm.get_clock();
  
@@ -1050,7 +1154,7 @@ index 60c7522..c66f48e 100644
  			auto result = "   Speed: " + ::format_multiplier(clk.logic_speed);
  
  			if (clk.bullet_speed != clk.logic_speed) {
-@@ -673,7 +689,7 @@ void arena_scoreboard_gui::draw_gui(
+@@ -673,7 +690,7 @@ void arena_scoreboard_gui::draw_gui(
  			pen.x += score_text_max_w + cell_pad.x * 4;
  			//head_orig.r + cell_pad.x * 2
  

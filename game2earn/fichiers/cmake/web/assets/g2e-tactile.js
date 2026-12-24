@@ -149,6 +149,7 @@ function g2e_style() {
     "#g2e-tactile.regarde .g2e-joy{visibility:hidden}",
     // Le tableau des scores est ouvert (doigt posé sur le score) : les boutons s'effacent devant lui.
     "body.g2e-tableau #g2e-tactile{opacity:.12}",
+    "body.g2e-bilan #g2e-tactile{visibility:hidden}",
     "#g2e-tactile.regarde .g2e-b.tir{background:rgba(24,34,60,.82);border-color:rgba(170,195,255,.5)}",
     ".g2e-joy{position:absolute;border-radius:50%;pointer-events:none;opacity:calc(var(--op)*.55);transition:opacity .15s;will-change:transform;",
     "background:radial-gradient(circle,rgba(150,190,255,.05) 0,rgba(150,190,255,.12) 68%,rgba(150,190,255,.02) 71%);border:2px solid rgba(200,220,255,.3)}",
@@ -571,8 +572,8 @@ function g2e_creer_interface() {
   g2e_tactile.image = function (t, dt) {
     var b = g2e_tactile.module._g2e_commandes ? g2e_tactile.module._g2e_commandes() : 0;
     bits = b;
-    // En spectateur, on relit aussi la liste des joueurs : elle change sans que les commandes changent.
-    if ((b & 0xe7fff) !== derniersBits || (!(b & 1) && t - derniereRevue > 500)) {
+    // Deux fois par seconde, on relit aussi la liste des joueurs : elle change sans que les commandes changent.
+    if ((b & 0xe7fff) !== derniersBits || t - derniereRevue > 500) {
       derniereRevue = t;
       derniersBits = b & 0xe7fff;
       contexte(b);
@@ -619,9 +620,11 @@ function g2e_creer_interface() {
     // Éliminé ou spectateur : il ne reste qu'à passer d'un joueur à l'autre, s'il y en a plusieurs à regarder.
     var match = typeof g2e_barre !== "undefined" ? g2e_barre.etat : null;
     var moi = match && match.joueurs.filter(function (j) { return j.moi; })[0];
-    var regarde = !connu && !!match && match.joueurs.length > 0 && (!moi || !moi.vivant);
+    var regarde = !!match && match.joueurs.length > 0 && (moi ? !moi.vivant : !connu);
     var aRegarder = regarde ? match.joueurs.filter(function (j) { return j.vivant && !j.moi && (!moi || j.camp === moi.camp); }).length : 0;
     racine.classList.toggle("regarde", regarde);
+    // Éliminé : ce que le moteur dit encore du personnage (son arme, ses grenades) ne sert plus.
+    if (regarde) { b = 0; connu = false; enMain = 0; g = 0; }
     var utile = {
       tir: !regarde || aRegarder > 1, esquive: !regarde,
       recharger: (b & 16) !== 0,

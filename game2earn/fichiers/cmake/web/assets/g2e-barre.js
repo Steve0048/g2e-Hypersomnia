@@ -67,6 +67,17 @@ function g2e_barre_style() {
     "#g2e-barre .bulle.vue{opacity:1;transform:none}",
     "#g2e-barre .bulle.image{padding:0;background:none;box-shadow:none}",
     "#g2e-barre .bulle img{display:block;width:62px;height:62px;object-fit:contain}",
+    // Le bilan : la mi-temps ou la fin du match.
+    "#g2e-barre .bilan{position:absolute;left:50%;top:min(74px,18vh);transform:translateX(-50%);min-width:min(340px,80vw);padding:16px 26px 18px;box-sizing:border-box;display:grid;justify-items:center;gap:6px;border-radius:20px;text-align:center;background:linear-gradient(180deg,rgba(28,39,66,.95),rgba(10,15,29,.97));border:1px solid rgba(170,196,245,.28);box-shadow:0 14px 40px rgba(0,0,0,.55);animation:g2e-bilan .35s cubic-bezier(.2,1.3,.4,1)}",
+    "#g2e-barre .bilan[hidden]{display:none}",
+    "#g2e-barre .bilan h2{margin:0;font-size:25px;font-weight:800;letter-spacing:-.01em}",
+    "#g2e-barre .bilan.gagne h2{color:#ffd76b}#g2e-barre .bilan.perdu h2{color:#ff8a80}",
+    "#g2e-barre .bilan .points{display:flex;align-items:center;gap:14px;font-size:40px;font-weight:800;line-height:1;font-variant-numeric:tabular-nums}",
+    "#g2e-barre .bilan .points span{color:#6fdcff}#g2e-barre .bilan .points span:last-child{color:#ff8a80}",
+    "#g2e-barre .bilan .points i{width:16px;height:4px;border-radius:2px;background:rgba(170,196,245,.45)}",
+    "#g2e-barre .bilan p{margin:2px 0 0;font-size:13px;color:#b9c8e6}",
+    "@keyframes g2e-bilan{from{opacity:0;transform:translateX(-50%) scale(.9)}}",
+    "@media (prefers-reduced-motion:reduce){#g2e-barre .bilan{animation:none}}",
     "#g2e-barre .jauges{position:absolute;left:8px;top:114px;width:" + G2E_MINICARTE + "px;display:grid;grid-template-columns:auto 1fr;align-items:center;gap:4px 8px}",
     "#g2e-barre .jauges[hidden]{display:none}",
     "#g2e-barre .jauges b{font-size:14px;font-weight:800;line-height:1;color:#ffd873;grid-row:1/3;text-shadow:0 1px 2px #000;font-variant-numeric:tabular-nums}",
@@ -108,6 +119,7 @@ function g2e_barre_creer() {
     '<div class="match" hidden><div class="camp nous"></div>' +
     '<button type="button" class="score" aria-label="' + g2e_dit("Scores détaillés", "Detailed scores") + '"><b>0</b><i></i><b>0</b></button>' +
     '<div class="camp eux"></div></div>' +
+    '<div class="bilan" role="status" hidden><h2></h2><div class="points"><span></span><i></i><span></span></div><p></p></div>' +
     '<div class="gestes" hidden></div><div class="jauges" hidden><b></b><i class="endurance"><u></u></i><i class="energie"><u></u></i></div>' +
     '<div class="outils">' +
     '<button type="button" data-outil="plus" aria-label="' + g2e_dit("Autres commandes", "More controls") + '">' + g2e_barre_icone("plus") + "</button>" +
@@ -264,6 +276,7 @@ function g2e_barre_montrer() {
   var points = r.querySelectorAll(".score b");
   points[0].textContent = camps[0].length ? camps[0][0].score : 0;
   points[1].textContent = camps[1].length ? camps[1][0].score : 0;
+  g2e_barre_bilan(e, moi, camps);
   var temps = r.querySelector(".score i");
   var petit = "";
   var grand = "";
@@ -274,6 +287,29 @@ function g2e_barre_montrer() {
   var html = "<span>" + grand + "</span>" + (petit ? "<small>" + petit + "</small>" : "");
   if (temps.innerHTML !== html) temps.innerHTML = html;
   r.querySelector(".score").classList.toggle("urgent", !e.echauffement && (e.bombe > 0 || (!e.gele && e.reste <= 15)));
+}
+
+// À la mi-temps et à la fin : qui mène, le score, et ce qui suit. Les commandes s'effacent pendant ce temps.
+function g2e_barre_bilan(e, moi, camps) {
+  var el = g2e_barre.racine.querySelector(".bilan");
+  var visible = !!e.bilan && !e.echauffement && camps[0].length > 0 && camps[1].length > 0;
+  el.hidden = !visible;
+  document.body.classList.toggle("g2e-bilan", visible);
+  if (!visible) return;
+  var nous = camps[0][0].score;
+  var eux = camps[1][0].score;
+  var fin = e.bilan === 2;
+  el.classList.toggle("gagne", !!moi && nous > eux);
+  el.classList.toggle("perdu", fin && !!moi && nous < eux);
+  el.querySelector("h2").textContent = !fin ? g2e_dit("Mi-temps", "Half-time")
+    : !moi ? g2e_dit("Match terminé", "Match over")
+    : nous > eux ? g2e_dit("Victoire", "Victory") : nous < eux ? g2e_dit("Défaite", "Defeat") : g2e_dit("Égalité", "Draw");
+  var points = el.querySelectorAll(".points span");
+  points[0].textContent = nous;
+  points[1].textContent = eux;
+  el.querySelector("p").textContent = fin
+    ? g2e_etat.bots ? g2e_dit("Le niveau des bots s'adapte pour la prochaine partie", "The bots' level adapts for your next game") : g2e_dit("Le résultat arrive sur Game2Earn", "The result is on its way to Game2Earn")
+    : g2e_dit("Changement de camp dans ", "Switching sides in ") + e.suite + " s";
 }
 
 function g2e_barre_carte() {
