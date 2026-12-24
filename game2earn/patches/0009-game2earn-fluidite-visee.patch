@@ -173,70 +173,18 @@ index e0d51f8..d81d688 100644
  	/*
  		yojimbo only has a network simulator while connecting or connected,
 diff --git a/src/application/network/simulation_receiver.h b/src/application/network/simulation_receiver.h
-index 8ac5872..7200849 100644
+index 8ac5872..1ca30cc 100644
 --- a/src/application/network/simulation_receiver.h
 +++ b/src/application/network/simulation_receiver.h
-@@ -3,7 +3,12 @@
- #include <cstdint>
+@@ -4,6 +4,7 @@
  #include <unordered_set>
  
-+#include <algorithm>
-+#include <vector>
  #include "augs/log.h"
-+#include "augs/templates/container_templates.h"
-+#include "game/per_character_input_settings.h"
 +#include "augs/misc/timing/timer.h"
  
  #include "augs/network/jitter_buffer.h"
  #include "augs/templates/logically_empty.h"
-@@ -46,6 +51,7 @@ struct predicted_step_record {
- class simulation_receiver {
- public:
- 	using received_entropy_type = compact_server_step_entropy;
-+	using input_settings_type = per_character_input_settings;
- private:
- 
- 	template <class H>
-@@ -87,8 +93,38 @@ public:
- 		received_entropy_type payload;
- 
- 		std::optional<synced_dynamic_vars> new_dynamic_vars;
-+
-+		/*
-+			Game2Earn : ce pas peut attendre quelques images. Si les réglages d'un joueur changent entre-temps, ceux d'avant
-+			(ceux du serveur à ce pas) sont gardés ici : les deux mondes restent identiques.
-+		*/
-+		std::vector<std::pair<mode_player_id, input_settings_type>> settings_before;
- 	};
- 
-+	const incoming_entropy_entry* now_unpacked = nullptr;
-+
-+	void remember_settings_before(const mode_player_id& id, const input_settings_type& settings) {
-+		for (auto& e : incoming_entropies) {
-+			const bool already = std::any_of(e.settings_before.begin(), e.settings_before.end(), [&](const auto& s) { return s.first == id; });
-+
-+			if (!already) {
-+				e.settings_before.emplace_back(id, settings);
-+			}
-+		}
-+	}
-+
-+	input_settings_type settings_for(const mode_player_id& id, const input_settings_type& current) const {
-+		if (now_unpacked != nullptr) {
-+			for (const auto& s : now_unpacked->settings_before) {
-+				if (s.first == id) {
-+					return s.second;
-+				}
-+			}
-+		}
-+
-+		return current;
-+	}
-+
- 	std::optional<synced_dynamic_vars> next_dynamic_vars;
- 
- 	std::vector<prestep_client_context> incoming_contexts;
-@@ -98,11 +134,73 @@ public:
+@@ -98,6 +99,53 @@ public:
  
  	bool schedule_reprediction = false;
  
@@ -290,36 +238,7 @@ index 8ac5872..7200849 100644
  	void clear_incoming() {
  		incoming_contexts.clear();
  		incoming_entropies.clear();
- 	}
- 
-+	/*
-+		Game2Earn : l'état complet du serveur remplace les pas pas encore joués. Nos commandes qu'ils confirmaient sont
-+		dedans : les garder à prédire ajouterait un retard pour toute la partie.
-+	*/
-+	void forget_incoming_included_in_snapshot() {
-+		auto num_accepted = static_cast<std::size_t>(0);
-+
-+		for (std::size_t i = 0; i < incoming_entropies.size() && i < incoming_contexts.size(); ++i) {
-+			num_accepted += incoming_contexts[i].num_entropies_accepted;
-+		}
-+
-+		erase_first_n(predicted_entropies, std::min(num_accepted, predicted_entropies.size()));
-+		clear_incoming();
-+	}
-+
- 	void clear() {
- 		clear_incoming();
- 		predicted_entropies.clear();
-@@ -121,7 +219,7 @@ public:
- 	) {
- 		// LOG_NVPS(context.num_entropies_accepted);
- 		incoming_contexts.push_back(context);
--		incoming_entropies.push_back({meta, payload, next_dynamic_vars});
-+		incoming_entropies.push_back({meta, payload, next_dynamic_vars, {}});
- 
- 		next_dynamic_vars = std::nullopt;
- 
-@@ -166,6 +264,9 @@ public:
+@@ -166,6 +214,9 @@ public:
  
  		auto& repredict = result.should_repredict;
  
@@ -329,26 +248,7 @@ index 8ac5872..7200849 100644
  		if (schedule_reprediction) {
  			if (!predicted_entropies.empty()) {
  				repredict = true;
-@@ -176,7 +277,17 @@ public:
- 		{
- 			auto num_total_accepted_entropies = static_cast<std::size_t>(0);
- 
--			for (std::size_t i = 0; i < entropies.size(); ++i) {
-+#if PLATFORM_WEB
-+			/*
-+				Game2Earn : après une perte de paquets, des dizaines de pas arrivent d'un coup. Les calculer tous dans la même
-+				image la bloque un quart de seconde ; on en prend deux, plus un sixième du retard, et le reste aux pas suivants.
-+			*/
-+			const auto num_steps = std::min(entropies.size(), 2 + entropies.size() / 6);
-+#else
-+			const auto num_steps = entropies.size();
-+#endif
-+
-+			for (std::size_t i = 0; i < num_steps; ++i) {
- 				/* If a new player was added, always reinfer. */
- 				const auto& actual_server_step = entropies[i];
- 
-@@ -239,11 +350,14 @@ public:
+@@ -239,6 +290,7 @@ public:
  
  					if (shall_reinfer) {
  						LOG("Received reinference_necessary from the server.");
@@ -356,15 +256,7 @@ index 8ac5872..7200849 100644
  						cosmic::reinfer_solvable(referential_arena.get_cosmos());
  					}
  
- 					{
--						const auto& actual_server_entropy = unpack_entropy(actual_server_step.payload);
-+						now_unpacked = std::addressof(actual_server_step);
-+						const auto actual_server_entropy = unpack_entropy(actual_server_step.payload);
-+						now_unpacked = nullptr;
- 
- 						{
- 							const auto& new_dynamic_vars = actual_server_step.new_dynamic_vars;
-@@ -257,6 +371,7 @@ public:
+@@ -257,6 +309,7 @@ public:
  								*/
  
  								repredict = true;
@@ -372,7 +264,7 @@ index 8ac5872..7200849 100644
  
  								LOG(
  									"New synced_dynamic_vars. Step: %x, Run ranked logic: %x, FF: %x; preassigned teams: %x %x", 
-@@ -287,7 +402,6 @@ public:
+@@ -287,7 +340,6 @@ public:
  
  								if (meta.state_hash.has_value()) {
  									if (const bool hash_mismatch = (*meta.state_hash != predicted_step.state_hash)) {
@@ -380,18 +272,7 @@ index 8ac5872..7200849 100644
  										repredict = true;
  									}
  								}
-@@ -313,8 +427,8 @@ public:
- 				}
- 			}
- 
--			erase_first_n(incoming_contexts, entropies.size());
--			entropies.clear();
-+			erase_first_n(incoming_contexts, num_steps);
-+			erase_first_n(entropies, num_steps);
- 
- 			result.total_accepted = num_total_accepted_entropies;
- 
-@@ -332,6 +446,16 @@ public:
+@@ -332,6 +384,16 @@ public:
  			}
  		}
  
@@ -408,7 +289,7 @@ index 8ac5872..7200849 100644
  #if USE_CLIENT_PREDICTION
  		if (repredict) {
  			auto& predicted_cosmos = predicted_arena.get_cosmos();
-@@ -368,6 +492,12 @@ public:
+@@ -368,6 +430,12 @@ public:
  				predicted_cosmos, 
  				potential_mispredictions
  			);
@@ -421,27 +302,6 @@ index 8ac5872..7200849 100644
  		}
  #else
  		(void)settings;
-diff --git a/src/application/setups/client/client_handle_payload.hpp b/src/application/setups/client/client_handle_payload.hpp
-index 00f44aa..fbe9c63 100644
---- a/src/application/setups/client/client_handle_payload.hpp
-+++ b/src/application/setups/client/client_handle_payload.hpp
-@@ -358,7 +358,7 @@ message_handler_result client_setup::handle_payload(
- 			receiver.schedule_reprediction = true;
- 		}
- 
--		receiver.clear_incoming();
-+		receiver.forget_incoming_included_in_snapshot();
- 
- 		if (!was_resyncing) {
- 			snap_interpolated_to_logical(predicted_cosmos);
-@@ -442,6 +442,7 @@ message_handler_result client_setup::handle_payload(
- 			TODO: push this to simulation receiver to avoid desyncs.
- 		*/
- 
-+		receiver.remember_settings_before(payload.subject_id, player_metas[payload.subject_id.value].synced.public_settings.character_input);
- 		player_metas[payload.subject_id.value].synced = payload.new_meta;
- 
- 		/*
 diff --git a/src/application/setups/client/client_setup.cpp b/src/application/setups/client/client_setup.cpp
 index 661a3bc..674ff5c 100644
 --- a/src/application/setups/client/client_setup.cpp
@@ -533,19 +393,6 @@ index 661a3bc..674ff5c 100644
  					if (ImGui::Button("Retry")) {
  						return custom_imgui_result::RETRY;
  					}
-diff --git a/src/application/setups/client/client_setup.h b/src/application/setups/client/client_setup.h
-index 4788fc0..74635a7 100644
---- a/src/application/setups/client/client_setup.h
-+++ b/src/application/setups/client/client_setup.h
-@@ -553,7 +553,7 @@ class client_setup :
- 					};
- 
- 					auto get_settings_for = [&](const mode_player_id& mode_id) {
--						return player_metas[mode_id.value].synced.public_settings.character_input;
-+						return receiver.settings_for(mode_id, player_metas[mode_id.value].synced.public_settings.character_input);
- 					};
- 
- 					return entropy.unpack(mode_id_to_entity_id, get_settings_for);
 diff --git a/src/application/setups/server/server_setup.cpp b/src/application/setups/server/server_setup.cpp
 index 72dbe6d..f6caf98 100644
 --- a/src/application/setups/server/server_setup.cpp
