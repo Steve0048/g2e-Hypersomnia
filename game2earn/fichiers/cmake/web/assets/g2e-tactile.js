@@ -721,7 +721,28 @@ function g2e_ecran_tactile() {
 // Sur un écran tactile, l'image est calculée à 1,5 fois la taille de la page au plus (au lieu de 3 sur bien des
 // téléphones). Si le téléphone n'arrive pas à suivre, on la calcule un peu moins fine, tant que cela aide vraiment.
 var G2E_FINESSES = [1.5, 1.25, 1.05, 0.9];
-var g2e_image = { niveau: 0, debut: 0, images: 0, travail: 0, avant: 0, fige: false, essai: 0 };
+var G2E_FINESSE_CLE = "g2e-hypersomnia-finesse";
+var g2e_image = { niveau: 0, depart: 0, debut: 0, images: 0, travail: 0, avant: 0, fige: false, essai: 0 };
+
+// La finesse trouvée la dernière fois sert dès le départ. Une fois sur huit, on retente un cran au-dessus : une partie
+// jouée téléphone chaud ou batterie faible ne condamne pas les suivantes.
+(function () {
+  try {
+    var garde = JSON.parse(localStorage.getItem(G2E_FINESSE_CLE) || "{}");
+    var n = Math.max(0, Math.min(G2E_FINESSES.length - 1, Math.floor(Number(garde.niveau) || 0)));
+    var parties = (Math.floor(Number(garde.parties)) || 0) + 1;
+    if (n > 0 && parties % 8 === 0) n--;
+    g2e_image.niveau = g2e_image.depart = n;
+    localStorage.setItem(G2E_FINESSE_CLE, JSON.stringify({ niveau: n, parties: parties }));
+  } catch (_) {}
+})();
+
+function g2e_garder_finesse() {
+  try {
+    var garde = JSON.parse(localStorage.getItem(G2E_FINESSE_CLE) || "{}");
+    localStorage.setItem(G2E_FINESSE_CLE, JSON.stringify({ niveau: g2e_image.niveau, parties: Math.floor(Number(garde.parties)) || 0 }));
+  } catch (_) {}
+}
 
 function g2e_finesse() {
   return Math.min(window.devicePixelRatio || 1, g2e_tactile.ecranTactile ? G2E_FINESSES[g2e_image.niveau] : 2);
@@ -763,10 +784,13 @@ function g2e_adapter_finesse(t) {
     if (!gagne) {
       m.niveau--;
       m.fige = true;
+      g2e_garder_finesse();
       return;
     }
+    g2e_garder_finesse();
   }
-  if (ips < 52 && travail < 15 && m.niveau < G2E_FINESSES.length - 1) {
+  // Deux crans au plus par partie : le texte du jeu garde la taille choisie au départ (work.cpp, polices).
+  if (ips < 52 && travail < 15 && m.niveau < Math.min(m.depart + 2, G2E_FINESSES.length - 1)) {
     m.avant = ips;
     m.essai = 1;
     m.niveau++;

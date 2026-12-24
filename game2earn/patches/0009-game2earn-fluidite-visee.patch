@@ -713,7 +713,7 @@ index ce4dfae..2f024fd 100644
  			}
  
 diff --git a/src/work.cpp b/src/work.cpp
-index a48a5ce..9dc98eb 100644
+index a48a5ce..c6ac570 100644
 --- a/src/work.cpp
 +++ b/src/work.cpp
 @@ -82,6 +82,9 @@
@@ -827,3 +827,21 @@ index a48a5ce..9dc98eb 100644
  				/*
  					Top-level events, higher than IMGUI.
  				*/
+@@ -8658,7 +8715,16 @@ work_result work(
+ 				last_gui_fonts_ratio = new_ratio;
+ 			}
+ 
+-			if (loaded_gui_fonts_ratio != new_ratio) {
++			/*
++				Game2Earn : recharger les polices refait toutes les images du jeu, une à plusieurs secondes d'arrêt : le
++				serveur met alors le joueur en pause. La page baisse la finesse en pleine partie (g2e-tactile.js) : le texte
++				reste un peu plus grand jusqu'à la partie suivante.
++			*/
++
++			const auto ecart_des_polices = new_ratio / std::max(0.01f, static_cast<float>(loaded_gui_fonts_ratio));
++			const bool polices_convenables = g2e::actif() && ecart_des_polices > 0.6f && ecart_des_polices < 1.7f;
++
++			if (loaded_gui_fonts_ratio != new_ratio && !polices_convenables) {
+ 				if (when_last_gui_fonts_ratio_changed.get<std::chrono::seconds>() > 0.2) {
+ 					LOG_NVPS(loaded_gui_fonts_ratio, new_ratio);
+ 					loaded_gui_fonts_ratio = new_ratio;

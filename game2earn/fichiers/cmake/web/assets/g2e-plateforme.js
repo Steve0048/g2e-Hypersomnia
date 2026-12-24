@@ -100,7 +100,7 @@ function g2e_ecrire_config(session) {
     if (typeof g2e_ecran_tactile === "function" && g2e_ecran_tactile()) {
       // Les jauges et l'argent sont dans la page, hors des pouces (g2e-barre.js) ; le cercle de santé et les munitions
       // restent autour du personnage. La stéréo simple coûte bien moins de calcul que le son spatialisé.
-      config.drawing = { draw_hotbar: false, draw_character_status: false, minimap: { appearances: { NORMAL: { size: Math.round(G2E_MINICARTE * g2e_finesse()) } } } };
+      config.drawing = { draw_hotbar: false, draw_character_status: false, minimap: { appearances: { NORMAL: { size: g2e_minicarte() } } } };
       // Les consignes passent au-dessus du personnage : en bas, elles seraient sous les pouces.
       config.arena_mode_gui = { knockout_indicators_position: "LEFT_TOP", show_recent_knockouts_num: 3, keep_recent_knockouts_for_seconds: 5, context_tip_settings: { tip_offset_mult: 0.23 } };
       config.audio = { output_mode: "AUTO" };

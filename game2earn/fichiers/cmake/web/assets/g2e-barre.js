@@ -10,7 +10,18 @@
 // et les bulles viennent de la plateforme (SDK).
 
 // La taille de la mini-carte sur un écran tactile (en pixels de la page) ; l'argent et les jauges sont juste dessous.
-var G2E_MINICARTE = 118;
+var G2E_MINICARTE = 108;
+
+// Le moteur compte la mini-carte pour un écran de 1080 points de haut, puis la réduit avec l'écran. On fixe sa taille au
+// départ ; si la hauteur change ensuite (plein écran, barre du navigateur), l'argent et les jauges la suivent.
+var g2e_minicarte_1080 = 0;
+function g2e_minicarte() {
+  if (!g2e_minicarte_1080) g2e_minicarte_1080 = Math.round((G2E_MINICARTE * 1080) / Math.max(280, Math.min(window.innerWidth, window.innerHeight)));
+  return g2e_minicarte_1080;
+}
+function g2e_bas_minicarte() {
+  return Math.round((g2e_minicarte() * window.innerHeight) / 1080 + 10 / g2e_finesse());
+}
 
 var g2e_barre = { infos: null, etat: null, cartes: {}, racine: null };
 
@@ -56,7 +67,7 @@ function g2e_barre_style() {
     "#g2e-barre .bulle.vue{opacity:1;transform:none}",
     "#g2e-barre .bulle.image{padding:0;background:none;box-shadow:none}",
     "#g2e-barre .bulle img{display:block;width:62px;height:62px;object-fit:contain}",
-    "#g2e-barre .jauges{position:absolute;left:8px;top:" + (G2E_MINICARTE + 6) + "px;width:" + G2E_MINICARTE + "px;display:grid;grid-template-columns:auto 1fr;align-items:center;gap:4px 8px}",
+    "#g2e-barre .jauges{position:absolute;left:8px;top:114px;width:" + G2E_MINICARTE + "px;display:grid;grid-template-columns:auto 1fr;align-items:center;gap:4px 8px}",
     "#g2e-barre .jauges[hidden]{display:none}",
     "#g2e-barre .jauges b{font-size:14px;font-weight:800;line-height:1;color:#ffd873;grid-row:1/3;text-shadow:0 1px 2px #000;font-variant-numeric:tabular-nums}",
     "#g2e-barre .jauges i{display:block;height:6px;border-radius:3px;overflow:hidden;background:rgba(8,13,25,.75)}",
@@ -247,6 +258,7 @@ function g2e_barre_montrer() {
   var moi = e.joueurs.filter(function (j) { return j.moi; })[0];
   var jauges = r.querySelector(".jauges");
   jauges.hidden = !moi || !g2e_tactile.ecranTactile;
+  jauges.style.top = g2e_bas_minicarte() + 6 + "px";
   if (moi) jauges.querySelector("b").textContent = "$" + moi.argent;
   var points = r.querySelectorAll(".score b");
   points[0].textContent = camps[0].length ? camps[0][0].score : 0;
