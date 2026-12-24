@@ -173,7 +173,7 @@ index e0d51f8..d81d688 100644
  	/*
  		yojimbo only has a network simulator while connecting or connected,
 diff --git a/src/application/network/simulation_receiver.h b/src/application/network/simulation_receiver.h
-index 8ac5872..a4a0ba7 100644
+index 8ac5872..2135836 100644
 --- a/src/application/network/simulation_receiver.h
 +++ b/src/application/network/simulation_receiver.h
 @@ -3,7 +3,13 @@
@@ -237,7 +237,7 @@ index 8ac5872..a4a0ba7 100644
  	std::optional<synced_dynamic_vars> next_dynamic_vars;
  
  	std::vector<prestep_client_context> incoming_contexts;
-@@ -98,11 +135,78 @@ public:
+@@ -98,11 +135,90 @@ public:
  
  	bool schedule_reprediction = false;
  
@@ -264,12 +264,24 @@ index 8ac5872..a4a0ba7 100644
 +		qui l'allongent encore, et le jeu ne s'en remet pas. Les corrections prennent donc un cinquième du temps au plus.
 +	*/
 +
-+	static constexpr double repos_max_ms = 350.0;
++	static constexpr double repos_max_ms = 1500.0;
++	static constexpr double attente_max_ms = 350.0;
++
++	/* Des pas du serveur sont arrivés depuis la dernière correction. */
++	bool nouveaux_pas = false;
 +
 +	augs::timer depuis_correction;
 +
 +	bool peut_attendre() {
-+		if (incoming_entropies.size() > 2 && depuis_correction.get<std::chrono::milliseconds>() < repos_max_ms) {
++		if (!nouveaux_pas && g2e::reseau().repos_par_correction > 0.0) {
++			/*
++				Le serveur se tait (connexion coupée un instant) : rejouer des centaines de pas à partir du même état donnerait
++				le même résultat, et bloquait l'image jusqu'à une demi-seconde, plusieurs fois par seconde.
++			*/
++			return true;
++		}
++
++		if (incoming_entropies.size() > 2 && depuis_correction.get<std::chrono::milliseconds>() < attente_max_ms) {
 +			/* D'autres pas du serveur attendent : corriger maintenant serait à refaire à l'image suivante. */
 +			++pas_sans_correction;
 +			return true;
@@ -316,7 +328,7 @@ index 8ac5872..a4a0ba7 100644
  	void clear() {
  		clear_incoming();
  		predicted_entropies.clear();
-@@ -121,7 +225,7 @@ public:
+@@ -121,7 +237,7 @@ public:
  	) {
  		// LOG_NVPS(context.num_entropies_accepted);
  		incoming_contexts.push_back(context);
@@ -325,7 +337,7 @@ index 8ac5872..a4a0ba7 100644
  
  		next_dynamic_vars = std::nullopt;
  
-@@ -166,6 +270,9 @@ public:
+@@ -166,6 +282,9 @@ public:
  
  		auto& repredict = result.should_repredict;
  
@@ -335,7 +347,7 @@ index 8ac5872..a4a0ba7 100644
  		if (schedule_reprediction) {
  			if (!predicted_entropies.empty()) {
  				repredict = true;
-@@ -176,7 +283,26 @@ public:
+@@ -176,7 +295,26 @@ public:
  		{
  			auto num_total_accepted_entropies = static_cast<std::size_t>(0);
  
@@ -363,7 +375,7 @@ index 8ac5872..a4a0ba7 100644
  				/* If a new player was added, always reinfer. */
  				const auto& actual_server_step = entropies[i];
  
-@@ -239,11 +365,14 @@ public:
+@@ -239,11 +377,14 @@ public:
  
  					if (shall_reinfer) {
  						LOG("Received reinference_necessary from the server.");
@@ -379,7 +391,7 @@ index 8ac5872..a4a0ba7 100644
  
  						{
  							const auto& new_dynamic_vars = actual_server_step.new_dynamic_vars;
-@@ -257,6 +386,7 @@ public:
+@@ -257,6 +398,7 @@ public:
  								*/
  
  								repredict = true;
@@ -387,7 +399,7 @@ index 8ac5872..a4a0ba7 100644
  
  								LOG(
  									"New synced_dynamic_vars. Step: %x, Run ranked logic: %x, FF: %x; preassigned teams: %x %x", 
-@@ -287,7 +417,6 @@ public:
+@@ -287,7 +429,6 @@ public:
  
  								if (meta.state_hash.has_value()) {
  									if (const bool hash_mismatch = (*meta.state_hash != predicted_step.state_hash)) {
@@ -395,7 +407,7 @@ index 8ac5872..a4a0ba7 100644
  										repredict = true;
  									}
  								}
-@@ -313,8 +442,12 @@ public:
+@@ -313,8 +454,13 @@ public:
  				}
  			}
  
@@ -405,12 +417,13 @@ index 8ac5872..a4a0ba7 100644
 +			erase_first_n(entropies, num_steps);
 +
 +#if PLATFORM_WEB
++			nouveaux_pas = nouveaux_pas || num_steps > 0;
 +			g2e::reseau().ms_des_pas = std::max(g2e::reseau().ms_des_pas, duree_des_pas.get<std::chrono::milliseconds>());
 +#endif
  
  			result.total_accepted = num_total_accepted_entropies;
  
-@@ -332,6 +465,16 @@ public:
+@@ -332,6 +478,16 @@ public:
  			}
  		}
  
@@ -427,7 +440,7 @@ index 8ac5872..a4a0ba7 100644
  #if USE_CLIENT_PREDICTION
  		if (repredict) {
  			auto& predicted_cosmos = predicted_arena.get_cosmos();
-@@ -368,6 +511,19 @@ public:
+@@ -368,6 +524,20 @@ public:
  				predicted_cosmos, 
  				potential_mispredictions
  			);
@@ -435,6 +448,7 @@ index 8ac5872..a4a0ba7 100644
 +#if PLATFORM_WEB
 +			pas_sans_correction = 0;
 +			depuis_correction.reset();
++			nouveaux_pas = false;
 +
 +			const auto ms_correction = duree_correction.get<std::chrono::milliseconds>();
 +			cout_moyen_ms += (ms_correction - cout_moyen_ms) * 0.2;
