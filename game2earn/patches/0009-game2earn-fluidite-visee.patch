@@ -602,6 +602,91 @@ index 50e0f2e..ee19662 100644
  				appearance.label_widest_text = typesafe_sprintf("%x", static_cast<int>(meter.get_maximum_value()));
  			},
  
+diff --git a/src/view/game_gui/game_gui_system.cpp b/src/view/game_gui/game_gui_system.cpp
+index b71c327..a998850 100644
+--- a/src/view/game_gui/game_gui_system.cpp
++++ b/src/view/game_gui/game_gui_system.cpp
+@@ -32,6 +32,59 @@
+ #include "augs/templates/logically_empty.h"
+ #include "game/detail/explosive/like_explosive.h"
+ #include "3rdparty/imgui/imgui.h"
++#include "game2earn/g2e.h"
++#include "game/components/gun_component.h"
++#include "game/components/melee_component.h"
++#include <algorithm>
++#include <vector>
++
++/*
++	Game2Earn : au doigt, un seul bouton change d'arme. Mains vides, couteau ou grenade en main : l'arme a feu la plus
++	chere revient. Arme a feu en main : la suivante, puis l'arme blanche. Rien si aucune autre arme.
++*/
++
++static entity_id g2e_arme_suivante(const const_entity_handle personnage) {
++	std::vector<std::pair<int, entity_id>> armes_a_feu;
++	std::pair<int, entity_id> blanche = { -1, entity_id() };
++
++	personnage.for_each_contained_item_recursive(
++		[&](const auto& objet) {
++			const auto prix = static_cast<int>(objet.template get<invariants::item>().standard_price);
++			const auto id = entity_id(objet.get_id());
++
++			if (objet.template find<invariants::gun>() != nullptr) {
++				armes_a_feu.emplace_back(prix, id);
++			}
++			else if (objet.template find<invariants::melee>() != nullptr && prix > blanche.first) {
++				blanche = { prix, id };
++			}
++		}
++	);
++
++	std::stable_sort(armes_a_feu.begin(), armes_a_feu.end(), [](const auto& a, const auto& b) { return a.first > b.first; });
++
++	const auto en_main = wielding_setup::from_current(personnage);
++
++	for (std::size_t i = 0; i < armes_a_feu.size(); ++i) {
++		if (armes_a_feu[i].second == en_main.hand_selections[0] || armes_a_feu[i].second == en_main.hand_selections[1]) {
++			if (i + 1 < armes_a_feu.size()) {
++				return armes_a_feu[i + 1].second;
++			}
++
++			if (blanche.first >= 0) {
++				return blanche.second;
++			}
++
++			return i > 0 ? armes_a_feu[0].second : entity_id();
++		}
++	}
++
++	if (!armes_a_feu.empty()) {
++		return armes_a_feu[0].second;
++	}
++
++	return blanche.first >= 0 && blanche.second != en_main.hand_selections[0] ? blanche.second : entity_id();
++}
+ 
+ static int to_hotbar_index(const inventory_gui_intent_type type) {
+ 	switch (type) {
+@@ -421,6 +474,20 @@ void game_gui_system::control_hotbar_and_action_button(
+ 			}
+ 		}
+ 		else if (i.intent == inventory_gui_intent_type::LAST_USED_WEAPON && i.was_pressed()) {
++			/* Le tutoriel, lui, apprend le bouton d'origine. */
++			if (g2e::jauges_de_la_page() && (g2e::defi() || !g2e::etat().camp.empty())) {
++				if (const auto suivante = g2e_arme_suivante(gui_entity); suivante.is_set()) {
++					auto prise = wielding_setup::bare_hands();
++					prise.hand_selections[0] = suivante;
++
++					const auto avant = wielding_setup::from_current(gui_entity);
++					queue_wielding(gui_entity, prise);
++					gui.save_as_last_setup(avant);
++				}
++
++				return;
++			}
++
+ 			auto wielding = gui.make_wielding_setup_for_last_hotbar_selection_setup(gui_entity, input);
+ 
+ 			const bool reset_lefthanded_to_righthanded = true;
 diff --git a/src/view/mode_gui/arena/arena_buy_menu_gui.cpp b/src/view/mode_gui/arena/arena_buy_menu_gui.cpp
 index 3671309..c7e266c 100644
 --- a/src/view/mode_gui/arena/arena_buy_menu_gui.cpp
@@ -931,7 +1016,7 @@ index d57fa8a..f880311 100644
  					}
  
 diff --git a/src/view/mode_gui/arena/arena_mode_gui.cpp b/src/view/mode_gui/arena/arena_mode_gui.cpp
-index 920f97f..1e4e3c7 100644
+index 920f97f..cff10c9 100644
 --- a/src/view/mode_gui/arena/arena_mode_gui.cpp
 +++ b/src/view/mode_gui/arena/arena_mode_gui.cpp
 @@ -470,6 +470,10 @@ void arena_gui_state::draw_mode_gui(
@@ -998,6 +1083,33 @@ index 920f97f..1e4e3c7 100644
  			}
  
  			for (std::size_t n = starting_i; n < kos.size(); ++n) {
+@@ -1495,7 +1515,7 @@ void arena_gui_state::draw_mode_gui(
+ 		};
+ 
+ 		auto draw_info_indicator = [&](const auto& val) {
+-			const auto one_sixth_t = in.screen_size.y / 10;
++			const auto one_sixth_t = std::max(static_cast<int>(in.screen_size.y / 10), g2e::haut_de_la_page() + 8);
+ 			draw_text_indicator_at(val, one_sixth_t);
+ 		};
+ 
+@@ -1516,7 +1536,7 @@ void arena_gui_state::draw_mode_gui(
+ 
+ 		/* Synonym */
+ 		auto draw_warmup_indicator = [&](const auto& val, const formatted_string& val2 = {}, const rgba stroke_col = black) {
+-			const auto one_sixth_t = in.screen_size.y / 10;
++			const auto one_sixth_t = std::max(static_cast<int>(in.screen_size.y / 10), g2e::haut_de_la_page() + 8);
+ 
+ 			auto& font = val.empty() ? in.gui_fonts.gui : *val[0].format.font;
+ 
+@@ -1580,7 +1600,7 @@ void arena_gui_state::draw_mode_gui(
+ 				const auto left_col = rgba::get_bright_wave(secs / 8.0 + 0.3);
+ 				const auto right_col = rgba::get_bright_wave(secs / 4.0);
+ 
+-				const auto one_sixth_t = in.screen_size.y / 10;
++				const auto one_sixth_t = std::max(static_cast<int>(in.screen_size.y / 10), g2e::haut_de_la_page() + 8);
+ 
+ 				auto& font = in.gui_fonts.larger_gui;
+ 
 @@ -1603,7 +1623,7 @@ void arena_gui_state::draw_mode_gui(
  					draw_text_indicator_at(val2, one_sixth_t + font.metrics.get_height());
  				}

@@ -51,7 +51,7 @@ function g2e_choisir_entrainement(suite) {
     "#g2e-choix input:focus-visible+span,#g2e-choix button:focus-visible{outline:2px solid #a8d4ff;outline-offset:2px}",
     "#g2e-choix .actions{display:grid;grid-template-columns:1fr 1.5fr;gap:10px}",
     "#g2e-choix button{height:50px;border-radius:15px;font:700 15px system-ui,sans-serif;color:#eef4ff;cursor:pointer;touch-action:manipulation;border:1px solid rgba(170,196,245,.26);background:linear-gradient(180deg,rgba(60,80,122,.75),rgba(28,38,66,.85));box-shadow:inset 0 1px 0 rgba(255,255,255,.14)}",
-    "#g2e-choix button[type=submit]{color:#fff;border-color:rgba(255,190,180,.5);background:linear-gradient(180deg,#f2604f,#bf2c2a);box-shadow:inset 0 1px 0 rgba(255,255,255,.35),0 6px 18px rgba(190,40,40,.35)}",
+    "#g2e-choix button.jouer{color:#fff;border-color:rgba(255,190,180,.5);background:linear-gradient(180deg,#f2604f,#bf2c2a);box-shadow:inset 0 1px 0 rgba(255,255,255,.35),0 6px 18px rgba(190,40,40,.35)}",
     "#g2e-choix button:active{transform:translateY(1px)}",
     "@media (max-height:380px){#g2e-choix form{gap:9px}#g2e-choix h1{font-size:18px}#g2e-choix button{height:44px}#g2e-choix legend{margin-bottom:4px}#g2e-choix .segments span{padding:8px 4px}}",
   ].join("");
@@ -72,7 +72,7 @@ function g2e_choisir_entrainement(suite) {
     carte("de_cyberaqua", "Cyberaqua", g2e_dit("Grande, plus tactique", "Large, more tactical")) + "</div></fieldset>" +
     "<fieldset><legend>" + g2e_dit("Format", "Format") + '</legend><div class="segments">' +
     segment("taille", 1, g2e_dit("1 contre 1", "1 vs 1")) + segment("taille", 2, g2e_dit("2 contre 2", "2 vs 2")) + segment("taille", 3, g2e_dit("3 contre 3", "3 vs 3")) + "</div></fieldset>" +
-    '<div class="actions"><button type="button">' + g2e_dit("Apprendre à jouer", "Learn to play") + '</button><button type="submit">' + g2e_dit("Jouer contre les bots", "Play against bots") + "</button></div></form>";
+    '<div class="actions"><button type="button" class="apprendre">' + g2e_dit("Apprendre à jouer", "Learn to play") + '</button><button type="button" class="jouer">' + g2e_dit("Jouer contre les bots", "Play against bots") + "</button></div></form>";
   document.body.appendChild(el);
 
   var form = el.querySelector("form");
@@ -81,9 +81,9 @@ function g2e_choisir_entrainement(suite) {
     style.remove();
     suite(resultat);
   };
-  el.querySelector("button[type=button]").addEventListener("click", function () { finir({ apprendre: true }); });
-  form.addEventListener("submit", function (e) {
-    e.preventDefault();
+  el.querySelector("button.apprendre").addEventListener("click", function () { finir({ apprendre: true }); });
+  // Un clic, et pas l'envoi du formulaire : le cadre de la plateforme (sandbox) interdit d'envoyer un formulaire.
+  el.querySelector("button.jouer").addEventListener("click", function () {
     var d = new FormData(form);
     choix = { carte: d.get("carte"), taille: Number(d.get("taille")) };
     try { localStorage.setItem(G2E_ENTRAINEMENT_CLE, JSON.stringify(choix)); } catch (_) {}

@@ -567,6 +567,7 @@ function g2e_creer_interface() {
   var derniereVisee = -1e9;
   var derniersBits = -1;
   var derniereRevue = -1e9;
+  var videDepuis = 0;
   var derniereIcone = "";
 
   g2e_tactile.image = function (t, dt) {
@@ -580,6 +581,14 @@ function g2e_creer_interface() {
     }
     var enMain = (b >> 5) & 7;
     var cible = (b >> 15) & 3;
+
+    // Mains vides après un lancer : l'arme revient d'elle-même (sauf dans le tutoriel, qui fait ranger l'arme).
+    if ((b & 1) === 0 || enMain !== 0 || racine.classList.contains("regarde") || g2e_tutoriel()) videDepuis = t;
+    else if (t - videDepuis > 350) {
+      videDepuis = t + 700;
+      g2e_touche("arme", "retour", true);
+      setTimeout(function () { g2e_touche("arme", "retour", false); }, 90);
+    }
 
     if (visee.doigt !== null && visee.vise) {
       derniereVisee = t;

@@ -158,7 +158,7 @@ function g2e_barre_creer() {
   });
   var menu = r.querySelector('[data-outil="menu"]');
   menu.style.display = g2e_etat.sdk && g2e_etat.sdk.integre ? "" : "none";
-  menu.addEventListener("click", function () { g2e_ouvrir("menu"); });
+  menu.addEventListener("click", function () { g2e_ouvrir("menu", "lui"); });
 
   // Le score touché montre le tableau du jeu, tant que le doigt reste posé.
   var score = r.querySelector(".score");

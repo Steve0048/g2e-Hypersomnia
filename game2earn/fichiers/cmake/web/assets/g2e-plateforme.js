@@ -121,6 +121,8 @@ function g2e_ecrire_config(session) {
         bot_quota: [session.bots.taille * 2],
         bot_difficulty: session.bots.niveau,
         max_team_score: session.bots.manches,
+        // Un joueur qui ouvre le menu ou pose son téléphone retrouve sa place, au lieu de finir spectateur.
+        move_to_spectators_if_afk_for_secs: 7200,
         allow_webrtc_clients: false,
         notified_server_list: "",
         external_arena_files_provider: "",
@@ -281,6 +283,9 @@ function g2e_lancer(argument) {
   if (g2e_etat.lance) return;
   g2e_etat.lance = true;
   g2e_message("");
+  var attente = document.getElementById("downloading-text");
+  if (attente) attente.setAttribute("data-texte", g2e_etat.contexte === "defi" ? g2e_dit("Entrée dans le match", "Joining the match") : g2e_dit("Préparation du terrain", "Preparing the field"));
+  document.documentElement.classList.add("g2e-parti");
   console.log("Game2Earn : démarrage du jeu sur " + argument);
   // La fonction globale d'Emscripten : lire Module.callMain quand elle n'est pas exportée arrête le moteur (garde-fou).
   if (typeof callMain === "function") {
