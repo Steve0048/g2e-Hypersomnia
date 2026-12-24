@@ -7,8 +7,9 @@ on:
   # Sur la branche game2earn (workflow_run et le lancement manuel ne marchent que sur la branche par défaut) :
   # à chaque changement de l'essai, avec la dernière version du client et de l'image.
   push:
-    branches: [game2earn]
-    paths: [game2earn/essai-match.mjs, .github/workflows/essai-match-game2earn.yml]
+    # Sur une branche essai/, le serveur est construit sur place : une nouvelle image s'essaie avant d'être publiée.
+    branches: [game2earn, "essai/**"]
+    paths: [game2earn/essai-match.mjs, game2earn/serveur/**, .github/workflows/essai-match-game2earn.yml]
   workflow_dispatch:
     inputs:
       client:
@@ -26,7 +27,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: game2earn
+          ref: ${{ github.ref }}
 
       - name: Client web (release)
         env:
@@ -43,6 +44,7 @@ jobs:
           echo "${{ github.token }}" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
           # Les deux places du tournoi, liées à leurs comptes, comme le Worker les prépare.
           (cd game2earn && node essai-match.mjs preparer)
+          if [ "$GITHUB_REF_NAME" != game2earn ]; then IMAGE=g2e-serveur-essai; docker build -t "$IMAGE" game2earn/serveur; fi
           docker run -d --name match --network host --env-file game2earn/essai.env "$IMAGE"
           for i in $(seq 1 24); do
             sleep 5
