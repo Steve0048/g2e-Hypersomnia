@@ -809,12 +809,12 @@ function g2e_taille_canvas() {
 //   1. le calcul est trop long : le moteur s'allège (g2e.h, allegement) ;
 //   2. l'affichage est trop lent : l'image est calculée un peu moins fine ;
 //   3. rien n'y fait : on passe à une image tous les deux pas (ou trois à 90 Hz, quatre à 120 Hz, jamais moins de 30 par
-//      seconde), et on retente le rythme supérieur quand le calcul laisse de la marge.
+//      seconde, et 30 seulement si le téléphone n'en tient pas 43), et on retente le rythme supérieur quand le calcul le permet.
 // L'appareil s'en souvient d'une partie à l'autre.
 var G2E_CHARGE_CLE = "g2e-hypersomnia-charge2";
 var G2E_RYTHME_CLE = "g2e-hypersomnia-rythme";
 var g2e_charge = { niveau: 0 };
-var g2e_travail = { total: 0, debut: 0, vu: 0, periode: 1000 / 60, pas: 1, images: 0, tard: 0, duree: 0, tours: 0, ecarts: [], change: 0, patience: 20000, tente: false, voulu: 0 };
+var g2e_travail = { total: 0, debut: 0, vu: 0, periode: 1000 / 60, pas: 1, images: 0, tard: 0, duree: 0, tours: 0, ecarts: [], change: 0, patience: 8000, tente: false, voulu: 0 };
 
 function g2e_appliquer_charge(module) {
   if (module && typeof module._g2e_alleger === "function") module._g2e_alleger(g2e_charge.niveau);
@@ -912,7 +912,7 @@ function g2e_adapter(t) {
   }
   if (!mauvais) {
     m.lent = 0;
-    if (tactile && r.pas > g2e_pas_min() && travail < 0.6 * (r.pas - 1) * r.periode && t - r.change > r.patience) {
+    if (tactile && r.pas > g2e_pas_min() && travail < (r.pas * r.periode > 23 ? 1.05 : 0.6) * (r.pas - 1) * r.periode && t - r.change > r.patience) {
       g2e_regler_pas(r.pas - 1, t);
       r.tente = true;
     }
@@ -921,6 +921,9 @@ function g2e_adapter(t) {
   m.lent++;
   var ralentir = function () {
     if (!tactile || r.pas >= g2e_pas_max()) return;
+    // Descendre à 30 images par seconde se voit aussi : seulement quand le téléphone n'en tient même pas 43,
+    // trois mesures de suite (les premières secondes d'une nouvelle version sont plus lentes).
+    if ((r.pas + 1) * r.periode > 23 && (ips > 43 || m.lent < 3)) return;
     // Le rythme supérieur vient d'échouer : on attendra deux fois plus avant de le retenter.
     if (r.tente && t - r.change < 20000) r.patience = Math.min(r.patience * 2, 240000);
     r.tente = false;
