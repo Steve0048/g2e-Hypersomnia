@@ -393,6 +393,52 @@ index 3923977..8d016a9 100644
  			measure(tm.get<std::chrono::seconds>());
  		}
  	};
+diff --git a/src/augs/window_framework/window_sdl2.cpp b/src/augs/window_framework/window_sdl2.cpp
+index 1ad3981..f975426 100644
+--- a/src/augs/window_framework/window_sdl2.cpp
++++ b/src/augs/window_framework/window_sdl2.cpp
+@@ -34,6 +34,7 @@ namespace {
+ 	augs::event::keys::key g2e_cle(const int numero) {
+ 		using augs::event::keys::key;
+ 
++		/* Les touches de la version web du jeu (make_canon_config.hpp), qui ne sont pas celles du bureau. */
+ 		switch (numero) {
+ 			case 0: return key::W;
+ 			case 1: return key::A;
+@@ -45,8 +46,8 @@ namespace {
+ 			case 7: return key::SPACE;
+ 			case 8: return key::E;
+ 			case 9: return key::Q;
+-			case 10: return key::B;
+-			case 11: return key::C;
++			case 10: return key::T;
++			case 11: return key::V;
+ 			case 12: return key::ESC;
+ 			case 13: return key::LSHIFT;
+ 			case 14: return key::TAB;
+@@ -54,18 +55,18 @@ namespace {
+ 			case 16: return key::_2;
+ 			case 17: return key::_3;
+ 			case 18: return key::MMOUSE;
+-			case 19: return key::MOUSE4;
+-			case 20: return key::MOUSE5;
++			case 19: return key::K;
++			case 20: return key::L;
+ 			case 21: return key::J;
+ 			case 22: return key::WHEELDOWN;
+ 			case 23: return key::WHEELUP;
+ 			case 24: return key::Z;
+ 			case 25: return key::X;
+-			case 26: return key::V;
++			case 26: return key::B;
+ 			case 27: return key::G;
+ 			case 28: return key::H;
+ 			case 29: return key::F;
+-			case 30: return key::LCTRL;
++			case 30: return key::PAGEDOWN;
+ 			default: return key::INVALID;
+ 		}
+ 	}
 diff --git a/src/game/inferred_caches/physics_world_cache.cpp b/src/game/inferred_caches/physics_world_cache.cpp
 index e7b49aa..cbb3b46 100644
 --- a/src/game/inferred_caches/physics_world_cache.cpp
@@ -425,6 +471,20 @@ index e7b49aa..cbb3b46 100644
  
  	b2BlockAllocator& migrated_allocator = migrated_b2World.m_blockAllocator;
  
+diff --git a/src/make_canon_config.hpp b/src/make_canon_config.hpp
+index 224cbbc..713c98c 100644
+--- a/src/make_canon_config.hpp
++++ b/src/make_canon_config.hpp
+@@ -71,6 +71,9 @@ inline void make_canon_config(config_json_table& result, bool is_dedicated_serve
+ 
+ 		/* Some rebinding is necessary for the Web */
+ 		result.game_controls[key_type::C] = game_intent_type::TOGGLE_WALK_SILENTLY;
++
++		/* Game2Earn : la marche silencieuse tant que le joystick est peu poussé (g2e_touche, window_sdl2.cpp). */
++		result.game_controls[key_type::PAGEDOWN] = game_intent_type::WALK_SILENTLY;
+ 		result.game_controls[key_type::V] = game_intent_type::WIELD_BOMB;
+ 
+ 		result.game_controls[key_type::K] = game_intent_type::THROW_PED_GRENADE;
 diff --git a/src/view/mode_gui/arena/arena_context_tip.h b/src/view/mode_gui/arena/arena_context_tip.h
 index d57fa8a..f880311 100644
 --- a/src/view/mode_gui/arena/arena_context_tip.h
@@ -646,6 +706,27 @@ index 920f97f..a079357 100644
  		if (cinematic) {
  			if (prediction.play_unpredictable) {
  				draw_scoreboard();
+diff --git a/src/view/mode_gui/arena/arena_scoreboard_gui.cpp b/src/view/mode_gui/arena/arena_scoreboard_gui.cpp
+index 60c7522..eafafde 100644
+--- a/src/view/mode_gui/arena/arena_scoreboard_gui.cpp
++++ b/src/view/mode_gui/arena/arena_scoreboard_gui.cpp
+@@ -18,6 +18,7 @@
+ #include "view/viewables/images_in_atlas_map.h"
+ #include "view/rendering_scripts/minimap_layout.h"
+ #include "augs/string/format_enum.h"
++#include "game2earn/g2e.h"
+ #include "game/detail/entity_handle_mixins/for_each_slot_and_item.hpp"
+ #include "augs/templates/logically_empty.h"
+ 
+@@ -673,7 +674,7 @@ void arena_scoreboard_gui::draw_gui(
+ 			pen.x += score_text_max_w + cell_pad.x * 4;
+ 			//head_orig.r + cell_pad.x * 2
+ 
+-			const auto faction_label = std::string("for ") + format_enum(faction);
++			const auto faction_label = g2e::tr(std::string("for ") + format_enum(faction));
+ 			text_stroked(faction_label, colors.standard, vec2i { 0, faction_bg_orig.get_center().y } , { augs::ralign::CY });
+ 
+ 			if constexpr(!std::is_same_v<M, test_mode>) {
 diff --git a/src/view/mode_gui/arena/arena_spectator_gui.cpp b/src/view/mode_gui/arena/arena_spectator_gui.cpp
 index 60da51e..6a8ba6a 100644
 --- a/src/view/mode_gui/arena/arena_spectator_gui.cpp
@@ -713,7 +794,7 @@ index ce4dfae..2f024fd 100644
  			}
  
 diff --git a/src/work.cpp b/src/work.cpp
-index a48a5ce..c6ac570 100644
+index a48a5ce..39dd293 100644
 --- a/src/work.cpp
 +++ b/src/work.cpp
 @@ -82,6 +82,9 @@
@@ -805,7 +886,19 @@ index a48a5ce..c6ac570 100644
  			LOG("Game2Earn: contexte %x, langue %x, %x traductions.", g2e::etat().contexte, g2e::etat().langue, g2e::etat().traductions.size());
  		}
  
-@@ -6522,6 +6571,10 @@ work_result work(
+@@ -5591,7 +5640,10 @@ work_result work(
+ #endif
+ 				if (ingame_menu.show) {
+ 					on_specific_setup([&](server_setup& server) {
+-						server.do_integrated_rcon_gui(true);
++						/* Game2Earn : un joueur à l'entraînement n'a pas de serveur à régler. */
++						if (!g2e::actif()) {
++							server.do_integrated_rcon_gui(true);
++						}
+ 
+ 						if (!server.is_running()) {
+ 							ingame_menu.show = false;
+@@ -6522,6 +6574,10 @@ work_result work(
  	) {
  		const config_json_table& viewing_config = result.viewing_config;
  
@@ -816,7 +909,7 @@ index a48a5ce..c6ac570 100644
  		setup.control(result.motions);
  		setup.control(result.intents);
  
-@@ -7095,6 +7148,10 @@ work_result work(
+@@ -7095,6 +7151,10 @@ work_result work(
  
  				g2e::en_jeu() = in_direct_gameplay;
  
@@ -827,7 +920,7 @@ index a48a5ce..c6ac570 100644
  				/*
  					Top-level events, higher than IMGUI.
  				*/
-@@ -8658,7 +8715,16 @@ work_result work(
+@@ -8658,7 +8718,16 @@ work_result work(
  				last_gui_fonts_ratio = new_ratio;
  			}
  

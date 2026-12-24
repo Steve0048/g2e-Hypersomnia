@@ -147,6 +147,8 @@ function g2e_style() {
     "#g2e-tactile{position:fixed;inset:0;z-index:5;touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;display:none;--op:1;font-family:system-ui,sans-serif}",
     "#g2e-tactile.actif,#g2e-tactile.edition{display:block}",
     "#g2e-tactile.regarde .g2e-joy{visibility:hidden}",
+    // Le tableau des scores est ouvert (doigt posé sur le score) : les boutons s'effacent devant lui.
+    "body.g2e-tableau #g2e-tactile{opacity:.12}",
     "#g2e-tactile.regarde .g2e-b.tir{background:rgba(24,34,60,.82);border-color:rgba(170,195,255,.5)}",
     ".g2e-joy{position:absolute;border-radius:50%;pointer-events:none;opacity:calc(var(--op)*.55);transition:opacity .15s;will-change:transform;",
     "background:radial-gradient(circle,rgba(150,190,255,.05) 0,rgba(150,190,255,.12) 68%,rgba(150,190,255,.02) 71%);border:2px solid rgba(200,220,255,.3)}",

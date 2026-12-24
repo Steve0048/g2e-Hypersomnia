@@ -150,7 +150,7 @@ function g2e_barre_creer() {
 
   // Le score touché montre le tableau du jeu, tant que le doigt reste posé.
   var score = r.querySelector(".score");
-  var montrer = function (oui) { return function (e) { if (e.cancelable) e.preventDefault(); g2e_touche("scores", "barre", oui); }; };
+  var montrer = function (oui) { return function (e) { if (e.cancelable) e.preventDefault(); g2e_touche("scores", "barre", oui); document.body.classList.toggle("g2e-tableau", oui); }; };
   score.addEventListener("pointerdown", montrer(true));
   ["pointerup", "pointercancel", "pointerleave"].forEach(function (t) { score.addEventListener(t, montrer(false)); });
 
