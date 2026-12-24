@@ -27,7 +27,7 @@ if (process.argv[2] === "preparer") {
     [
       "HYPERSOMNIA_TOURNAMENT_TEAM_SIZE=1",
       `HYPERSOMNIA_TOURNAMENT_TEAMS=${places.map((p) => `${p.pseudo}=${p.compte}`).join("; ")}`,
-      "HYPERSOMNIA_TOURNAMENT_MAPS=de_cyberaqua",
+      "HYPERSOMNIA_TOURNAMENT_MAPS=de_silo",
       "HYPERSOMNIA_TOURNAMENT_NAME=Game2Earn essai",
       "HYPERSOMNIA_TOURNAMENT_ROUND_1_MAX_WAIT=10",
       "HYPERSOMNIA_TOURNAMENT_PAGE=off",
@@ -70,7 +70,7 @@ window.addEventListener("message", (e) => {
 })
 export const g2e = { integre, pret: () => envoyer({ type: "pret" }), score: (n) => envoyer({ type: "score", score: n }),
   fin: (n) => envoyer({ type: "fin", score: n }), surDemarrer: (f) => ecouteurs.demarrer.push(f),
-  surSon: (f) => ecouteurs.son.push((m) => f(m.actif)) }`
+  surSon: (f) => ecouteurs.son.push((m) => f(m.actif)), surBarre: () => {}, surBulle: () => {}, ouvrir: () => {} }`
 
 const TYPES = { ".html": "text/html; charset=utf-8", ".js": "text/javascript", ".css": "text/css", ".json": "application/json", ".wasm": "application/wasm", ".data": "application/octet-stream", ".ico": "image/x-icon" }
 createServer((req, res) => {
@@ -90,12 +90,13 @@ createServer((req, res) => {
 }).listen(8765)
 
 const attendre = (ms) => new Promise((r) => setTimeout(r, ms))
-const navigateur = await puppeteer.launch({
+const ouvrir = () => puppeteer.launch({
   executablePath: process.env.CHROME ?? "/usr/bin/google-chrome",
   headless: true,
   protocolTimeout: 1_800_000,
   args: ["--no-sandbox", "--use-angle=swiftshader", "--enable-unsafe-swiftshader", "--ignore-gpu-blocklist", "--window-size=1280,720"],
 })
+const navigateur = await ouvrir()
 const t0 = Date.now()
 const temps = () => `${((Date.now() - t0) / 1000).toFixed(0).padStart(4)} s`
 
@@ -160,4 +161,44 @@ if (faux.entre && !faux.echec) {
   process.exit(1)
 }
 console.log(temps(), `RÉUSSI : le joueur sans la bonne clé n'a pas pris la place (${faux.echec || "pas entré"}).`)
+
+// Le duel : les deux joueurs, chacun dans son navigateur (un onglet caché ne dessine plus). La barre de chacun doit
+// montrer les deux joueurs, dans deux camps, et le match doit avancer.
+async function duelliste(place) {
+  const nav = await ouvrir()
+  const page = await nav.newPage()
+  const erreurs = []
+  page.on("pageerror", (e) => erreurs.push(String(e).slice(0, 200)))
+  await page.setViewport({ width: 844, height: 390, isMobile: true, hasTouch: true })
+  await page.goto("http://localhost:8765/banc.html", { waitUntil: "domcontentloaded" })
+  await page.waitForFunction(() => window.journal.some((m) => m.type === "pret"), { timeout: 600_000, polling: 1000 })
+  ACCES = acces(places[place].pseudo, places[place].cle)
+  await page.evaluate(() => window.demarrer())
+  const etat = () => page.frames()[1].evaluate(() => window.g2e_barre && window.g2e_barre.etat).catch(() => null)
+  for (let i = 0; i < 300 && !((await etat())?.joueurs ?? []).some((j) => j.moi); i++) await attendre(1000)
+  console.log(temps(), `[duel ${place + 1}] en place`)
+  return { nav, page, erreurs, etat }
+}
+const un = await duelliste(0)
+const deux = await duelliste(1)
+let vus = null
+const manches = new Set()
+for (let i = 0; i < 240; i++) {
+  await attendre(1000)
+  const [a, b] = [await un.etat(), await deux.etat()]
+  if (a?.joueurs.length === 2 && b?.joueurs.length === 2) vus = { a, b }
+  if (vus && !a.echauffement) manches.add(`${a.manche}:${a.gele ? "achats" : "jeu"}`)
+  if ([...manches].some((m) => m.endsWith("jeu"))) break
+}
+await un.page.screenshot({ path: "essai-duel-1.png" })
+await deux.page.screenshot({ path: "essai-duel-2.png" })
+console.log(temps(), "Barre du joueur 1 :", JSON.stringify(vus?.a), "phases :", [...manches].join(", "))
+await un.nav.close()
+await deux.nav.close()
+const camps = new Set((vus?.a.joueurs ?? []).map((j) => j.camp))
+if (!vus || camps.size !== 2 || !manches.size || un.erreurs.length || deux.erreurs.length) {
+  console.log("ÉCHEC : le duel n'a pas commencé normalement.", un.erreurs, deux.erreurs)
+  process.exit(1)
+}
+console.log(temps(), "RÉUSSI : les deux joueurs se voient dans la barre, chacun dans son camp, et le match avance.")
 process.exit(0)
