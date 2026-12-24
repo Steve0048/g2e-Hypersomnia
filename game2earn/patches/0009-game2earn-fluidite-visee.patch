@@ -485,6 +485,44 @@ index 224cbbc..713c98c 100644
  		result.game_controls[key_type::V] = game_intent_type::WIELD_BOMB;
  
  		result.game_controls[key_type::K] = game_intent_type::THROW_PED_GRENADE;
+diff --git a/src/view/audiovisual_state/systems/particles_simulation_system.cpp b/src/view/audiovisual_state/systems/particles_simulation_system.cpp
+index ea39a31..9446f04 100644
+--- a/src/view/audiovisual_state/systems/particles_simulation_system.cpp
++++ b/src/view/audiovisual_state/systems/particles_simulation_system.cpp
+@@ -307,6 +307,11 @@ void particles_simulation_system::update_effects_from_messages(
+ 	for (auto& e : start_events) {
+ 		const auto& start = e.payload.start;
+ 
++		/* Un effet absent ne passe plus par une exception : sur le web, chacune coûte cher, et il y en a à chaque image. */
++		if (mapped_or_nullptr(manager, e.payload.input.id) == nullptr) {
++			continue;
++		}
++
+ 		try {
+ 			if (!start.positioning.target.is_set()) {
+ 				if (!container_full(fire_and_forget_emissions)) {
+@@ -721,7 +726,7 @@ void update_component_related_cache(
+ 				if (auto* const existing = mapped_or_nullptr(caches, id)) {
+ 					existing->cache.original = *particles;
+ 				}
+-				else {
++				else if (mapped_or_nullptr(manager, particles->input.id) != nullptr) {
+ 					try {
+ 						caches.try_emplace(id, particles_simulation_system::continuous_particles_cache { { particles->start.positioning, *particles, manager, rng, settings }, { typed_handle.get_name() } });
+ 					}
+diff --git a/src/view/game_gui/elements/value_bar.cpp b/src/view/game_gui/elements/value_bar.cpp
+index 50e0f2e..ee19662 100644
+--- a/src/view/game_gui/elements/value_bar.cpp
++++ b/src/view/game_gui/elements/value_bar.cpp
+@@ -182,7 +182,7 @@ void value_bar::draw(
+ 
+ 		visit_by_vertical_index(sentience, cosm, vertical_index,
+ 			[&](const auto& meter, auto) {
+-				appearance.label = typesafe_sprintf("%x", static_cast<int>(meter.get_value()));
++				appearance.label = typesafe_sprintf("%x", std::max(0, static_cast<int>(meter.get_value())));
+ 				appearance.label_widest_text = typesafe_sprintf("%x", static_cast<int>(meter.get_maximum_value()));
+ 			},
+ 
 diff --git a/src/view/mode_gui/arena/arena_buy_menu_gui.cpp b/src/view/mode_gui/arena/arena_buy_menu_gui.cpp
 index 3671309..c7e266c 100644
 --- a/src/view/mode_gui/arena/arena_buy_menu_gui.cpp
@@ -968,7 +1006,7 @@ index 920f97f..a079357 100644
  			if (prediction.play_unpredictable) {
  				draw_scoreboard();
 diff --git a/src/view/mode_gui/arena/arena_scoreboard_gui.cpp b/src/view/mode_gui/arena/arena_scoreboard_gui.cpp
-index 60c7522..eafafde 100644
+index 60c7522..c66f48e 100644
 --- a/src/view/mode_gui/arena/arena_scoreboard_gui.cpp
 +++ b/src/view/mode_gui/arena/arena_scoreboard_gui.cpp
 @@ -18,6 +18,7 @@
@@ -979,7 +1017,40 @@ index 60c7522..eafafde 100644
  #include "game/detail/entity_handle_mixins/for_each_slot_and_item.hpp"
  #include "augs/templates/logically_empty.h"
  
-@@ -673,7 +674,7 @@ void arena_scoreboard_gui::draw_gui(
+@@ -143,7 +144,18 @@ void arena_scoreboard_gui::draw_gui(
+ 	const auto font_h = in.gui_fonts.gui.metrics.get_height();
+ 	const auto cell_h = font_h + cell_pad.y * 2;
+ 
+-	const auto window_name = in.scoreboard_caption;
++	/* Game2Earn : le nom du mode seulement, dans la langue du joueur (le fichier de la carte ne lui dit rien). */
++	const auto window_name = [&]() -> std::string {
++		const std::string nom = in.scoreboard_caption;
++
++		if (g2e::actif()) {
++			const auto tiret = nom.rfind(" - ");
++			return g2e::tr(tiret == std::string::npos ? nom : nom.substr(tiret + 3));
++		}
++
++		return nom;
++	}();
++
+ 	const auto window_name_size = calc_size(window_name);
+ 
+ 	const int num_participating_factions = 2;
+@@ -291,7 +303,11 @@ void arena_scoreboard_gui::draw_gui(
+ 
+ 		const auto& clk = mode_input.cosm.get_clock();
+ 
+-		const auto speed_caption = [&]() {
++		const auto speed_caption = [&]() -> std::string {
++			if (g2e::actif()) {
++				return "";
++			}
++
+ 			auto result = "   Speed: " + ::format_multiplier(clk.logic_speed);
+ 
+ 			if (clk.bullet_speed != clk.logic_speed) {
+@@ -673,7 +689,7 @@ void arena_scoreboard_gui::draw_gui(
  			pen.x += score_text_max_w + cell_pad.x * 4;
  			//head_orig.r + cell_pad.x * 2
  

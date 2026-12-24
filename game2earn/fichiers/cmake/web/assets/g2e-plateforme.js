@@ -107,6 +107,11 @@ function g2e_ecrire_config(session) {
       // Chaque son lancé coûte du calcul : les douilles qui roulent par terre sont les premières à se taire.
       config.sound = { max_short_sounds: 12, max_shell_sounds_per_gun: 0, max_shell_roll_sounds_per_gun: 0 };
     }
+    // Un petit ordinateur : le son simple, et moins de bruits à la fois (près d'un sixième du calcul d'une image).
+    else if (g2e_profil() === "leger") {
+      config.audio = { output_mode: "AUTO" };
+      config.sound = { max_short_sounds: 16, max_shell_sounds_per_gun: 1, max_shell_roll_sounds_per_gun: 0 };
+    }
     if (session.bots) {
       // La partie contre les bots se joue sur l'appareil, sans rien annoncer ni recevoir du réseau.
       config.server_start = { slots: 1 };

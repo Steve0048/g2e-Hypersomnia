@@ -162,6 +162,7 @@ function g2e_barre_creer() {
     e.preventDefault();
     var lui = g2e_barre.infos.lui || (g2e_barre.infos.joueurs || []).filter(function (j) { return j.pseudo !== g2e_barre.infos.moi.pseudo; })[0];
     if (lui) g2e_ouvrir("joueur", "lui", lui.pseudo);
+    else g2e_ouvrir("joueur", "moi", g2e_barre.infos.moi.pseudo);
   }, true);
 
   setInterval(g2e_barre_lire, 250);
