@@ -173,18 +173,71 @@ index e0d51f8..d81d688 100644
  	/*
  		yojimbo only has a network simulator while connecting or connected,
 diff --git a/src/application/network/simulation_receiver.h b/src/application/network/simulation_receiver.h
-index 8ac5872..1ca30cc 100644
+index 8ac5872..a4a0ba7 100644
 --- a/src/application/network/simulation_receiver.h
 +++ b/src/application/network/simulation_receiver.h
-@@ -4,6 +4,7 @@
+@@ -3,7 +3,13 @@
+ #include <cstdint>
  #include <unordered_set>
  
++#include <algorithm>
++#include <vector>
  #include "augs/log.h"
++#include "augs/templates/container_templates.h"
++#include "game/per_character_input_settings.h"
++#include "game2earn/reseau.h"
 +#include "augs/misc/timing/timer.h"
  
  #include "augs/network/jitter_buffer.h"
  #include "augs/templates/logically_empty.h"
-@@ -98,6 +99,53 @@ public:
+@@ -46,6 +52,7 @@ struct predicted_step_record {
+ class simulation_receiver {
+ public:
+ 	using received_entropy_type = compact_server_step_entropy;
++	using input_settings_type = per_character_input_settings;
+ private:
+ 
+ 	template <class H>
+@@ -87,8 +94,38 @@ public:
+ 		received_entropy_type payload;
+ 
+ 		std::optional<synced_dynamic_vars> new_dynamic_vars;
++
++		/*
++			Game2Earn : ce pas peut attendre quelques images. Si les réglages d'un joueur changent entre-temps, ceux d'avant
++			(ceux du serveur à ce pas) sont gardés ici : les deux mondes restent identiques.
++		*/
++		std::vector<std::pair<mode_player_id, input_settings_type>> settings_before;
+ 	};
+ 
++	const incoming_entropy_entry* now_unpacked = nullptr;
++
++	void remember_settings_before(const mode_player_id& id, const input_settings_type& settings) {
++		for (auto& e : incoming_entropies) {
++			const bool already = std::any_of(e.settings_before.begin(), e.settings_before.end(), [&](const auto& s) { return s.first == id; });
++
++			if (!already) {
++				e.settings_before.emplace_back(id, settings);
++			}
++		}
++	}
++
++	input_settings_type settings_for(const mode_player_id& id, const input_settings_type& current) const {
++		if (now_unpacked != nullptr) {
++			for (const auto& s : now_unpacked->settings_before) {
++				if (s.first == id) {
++					return s.second;
++				}
++			}
++		}
++
++		return current;
++	}
++
+ 	std::optional<synced_dynamic_vars> next_dynamic_vars;
+ 
+ 	std::vector<prestep_client_context> incoming_contexts;
+@@ -98,11 +135,78 @@ public:
  
  	bool schedule_reprediction = false;
  
@@ -211,12 +264,17 @@ index 8ac5872..1ca30cc 100644
 +		qui l'allongent encore, et le jeu ne s'en remet pas. Les corrections prennent donc un cinquième du temps au plus.
 +	*/
 +
-+	static constexpr double repos_par_correction = 4.0;
 +	static constexpr double repos_max_ms = 350.0;
 +
 +	augs::timer depuis_correction;
 +
 +	bool peut_attendre() {
++		if (incoming_entropies.size() > 2 && depuis_correction.get<std::chrono::milliseconds>() < repos_max_ms) {
++			/* D'autres pas du serveur attendent : corriger maintenant serait à refaire à l'image suivante. */
++			++pas_sans_correction;
++			return true;
++		}
++
 +		const auto espacement = std::min(max_pas_sans_correction, static_cast<int>(cout_moyen_ms / budget_ms));
 +
 +		if (pas_sans_correction < espacement) {
@@ -224,7 +282,7 @@ index 8ac5872..1ca30cc 100644
 +			return true;
 +		}
 +
-+		const auto repos = std::min(repos_max_ms, cout_moyen_ms * repos_par_correction);
++		const auto repos = std::min(repos_max_ms, cout_moyen_ms * g2e::reseau().repos_par_correction);
 +
 +		if (cout_moyen_ms > budget_ms && depuis_correction.get<std::chrono::milliseconds>() < repos) {
 +			++pas_sans_correction;
@@ -238,7 +296,36 @@ index 8ac5872..1ca30cc 100644
  	void clear_incoming() {
  		incoming_contexts.clear();
  		incoming_entropies.clear();
-@@ -166,6 +214,9 @@ public:
+ 	}
+ 
++	/*
++		Game2Earn : l'état complet du serveur remplace les pas pas encore joués. Nos commandes qu'ils confirmaient sont
++		dedans : les garder à prédire ajouterait un retard pour toute la partie.
++	*/
++	void forget_incoming_included_in_snapshot() {
++		auto num_accepted = static_cast<std::size_t>(0);
++
++		for (std::size_t i = 0; i < incoming_entropies.size() && i < incoming_contexts.size(); ++i) {
++			num_accepted += incoming_contexts[i].num_entropies_accepted;
++		}
++
++		erase_first_n(predicted_entropies, std::min(num_accepted, predicted_entropies.size()));
++		clear_incoming();
++	}
++
+ 	void clear() {
+ 		clear_incoming();
+ 		predicted_entropies.clear();
+@@ -121,7 +225,7 @@ public:
+ 	) {
+ 		// LOG_NVPS(context.num_entropies_accepted);
+ 		incoming_contexts.push_back(context);
+-		incoming_entropies.push_back({meta, payload, next_dynamic_vars});
++		incoming_entropies.push_back({meta, payload, next_dynamic_vars, {}});
+ 
+ 		next_dynamic_vars = std::nullopt;
+ 
+@@ -166,6 +270,9 @@ public:
  
  		auto& repredict = result.should_repredict;
  
@@ -248,7 +335,35 @@ index 8ac5872..1ca30cc 100644
  		if (schedule_reprediction) {
  			if (!predicted_entropies.empty()) {
  				repredict = true;
-@@ -239,6 +290,7 @@ public:
+@@ -176,7 +283,26 @@ public:
+ 		{
+ 			auto num_total_accepted_entropies = static_cast<std::size_t>(0);
+ 
+-			for (std::size_t i = 0; i < entropies.size(); ++i) {
++			auto num_steps = static_cast<std::size_t>(0);
++
++#if PLATFORM_WEB
++			/* Game2Earn : au moins deux pas, plus un huitième du retard ; au-delà, tant que l'image a du temps. */
++			const auto at_least_steps = 2 + entropies.size() / 8;
++			const auto budget_des_pas_ms = g2e::reseau().budget_des_pas_ms;
++			const augs::timer duree_des_pas;
++
++			auto encore = [&]() {
++				return budget_des_pas_ms <= 0.0 || num_steps < at_least_steps || duree_des_pas.get<std::chrono::milliseconds>() < budget_des_pas_ms;
++			};
++
++			g2e::reseau().pas_en_attente = std::max(g2e::reseau().pas_en_attente, static_cast<int>(entropies.size()));
++#else
++			auto encore = []() { return true; };
++#endif
++
++			for (std::size_t i = 0; i < entropies.size() && encore(); ++i) {
++				++num_steps;
++
+ 				/* If a new player was added, always reinfer. */
+ 				const auto& actual_server_step = entropies[i];
+ 
+@@ -239,11 +365,14 @@ public:
  
  					if (shall_reinfer) {
  						LOG("Received reinference_necessary from the server.");
@@ -256,7 +371,15 @@ index 8ac5872..1ca30cc 100644
  						cosmic::reinfer_solvable(referential_arena.get_cosmos());
  					}
  
-@@ -257,6 +309,7 @@ public:
+ 					{
+-						const auto& actual_server_entropy = unpack_entropy(actual_server_step.payload);
++						now_unpacked = std::addressof(actual_server_step);
++						const auto actual_server_entropy = unpack_entropy(actual_server_step.payload);
++						now_unpacked = nullptr;
+ 
+ 						{
+ 							const auto& new_dynamic_vars = actual_server_step.new_dynamic_vars;
+@@ -257,6 +386,7 @@ public:
  								*/
  
  								repredict = true;
@@ -264,7 +387,7 @@ index 8ac5872..1ca30cc 100644
  
  								LOG(
  									"New synced_dynamic_vars. Step: %x, Run ranked logic: %x, FF: %x; preassigned teams: %x %x", 
-@@ -287,7 +340,6 @@ public:
+@@ -287,7 +417,6 @@ public:
  
  								if (meta.state_hash.has_value()) {
  									if (const bool hash_mismatch = (*meta.state_hash != predicted_step.state_hash)) {
@@ -272,7 +395,22 @@ index 8ac5872..1ca30cc 100644
  										repredict = true;
  									}
  								}
-@@ -332,6 +384,16 @@ public:
+@@ -313,8 +442,12 @@ public:
+ 				}
+ 			}
+ 
+-			erase_first_n(incoming_contexts, entropies.size());
+-			entropies.clear();
++			erase_first_n(incoming_contexts, num_steps);
++			erase_first_n(entropies, num_steps);
++
++#if PLATFORM_WEB
++			g2e::reseau().ms_des_pas = std::max(g2e::reseau().ms_des_pas, duree_des_pas.get<std::chrono::milliseconds>());
++#endif
+ 
+ 			result.total_accepted = num_total_accepted_entropies;
+ 
+@@ -332,6 +465,16 @@ public:
  			}
  		}
  
@@ -289,7 +427,7 @@ index 8ac5872..1ca30cc 100644
  #if USE_CLIENT_PREDICTION
  		if (repredict) {
  			auto& predicted_cosmos = predicted_arena.get_cosmos();
-@@ -368,6 +430,12 @@ public:
+@@ -368,6 +511,19 @@ public:
  				predicted_cosmos, 
  				potential_mispredictions
  			);
@@ -297,11 +435,39 @@ index 8ac5872..1ca30cc 100644
 +#if PLATFORM_WEB
 +			pas_sans_correction = 0;
 +			depuis_correction.reset();
-+			cout_moyen_ms += (duree_correction.get<std::chrono::milliseconds>() - cout_moyen_ms) * 0.2;
++
++			const auto ms_correction = duree_correction.get<std::chrono::milliseconds>();
++			cout_moyen_ms += (ms_correction - cout_moyen_ms) * 0.2;
++
++			auto& mesures = g2e::reseau();
++			mesures.ms_correction = std::max(mesures.ms_correction, ms_correction);
++			mesures.pas_a_rejouer = std::max(mesures.pas_a_rejouer, static_cast<int>(predicted_entropies.size()));
++			++mesures.corrections;
 +#endif
  		}
  #else
  		(void)settings;
+diff --git a/src/application/setups/client/client_handle_payload.hpp b/src/application/setups/client/client_handle_payload.hpp
+index 00f44aa..fbe9c63 100644
+--- a/src/application/setups/client/client_handle_payload.hpp
++++ b/src/application/setups/client/client_handle_payload.hpp
+@@ -358,7 +358,7 @@ message_handler_result client_setup::handle_payload(
+ 			receiver.schedule_reprediction = true;
+ 		}
+ 
+-		receiver.clear_incoming();
++		receiver.forget_incoming_included_in_snapshot();
+ 
+ 		if (!was_resyncing) {
+ 			snap_interpolated_to_logical(predicted_cosmos);
+@@ -442,6 +442,7 @@ message_handler_result client_setup::handle_payload(
+ 			TODO: push this to simulation receiver to avoid desyncs.
+ 		*/
+ 
++		receiver.remember_settings_before(payload.subject_id, player_metas[payload.subject_id.value].synced.public_settings.character_input);
+ 		player_metas[payload.subject_id.value].synced = payload.new_meta;
+ 
+ 		/*
 diff --git a/src/application/setups/client/client_setup.cpp b/src/application/setups/client/client_setup.cpp
 index 661a3bc..674ff5c 100644
 --- a/src/application/setups/client/client_setup.cpp
@@ -393,6 +559,19 @@ index 661a3bc..674ff5c 100644
  					if (ImGui::Button("Retry")) {
  						return custom_imgui_result::RETRY;
  					}
+diff --git a/src/application/setups/client/client_setup.h b/src/application/setups/client/client_setup.h
+index 4788fc0..74635a7 100644
+--- a/src/application/setups/client/client_setup.h
++++ b/src/application/setups/client/client_setup.h
+@@ -553,7 +553,7 @@ class client_setup :
+ 					};
+ 
+ 					auto get_settings_for = [&](const mode_player_id& mode_id) {
+-						return player_metas[mode_id.value].synced.public_settings.character_input;
++						return receiver.settings_for(mode_id, player_metas[mode_id.value].synced.public_settings.character_input);
+ 					};
+ 
+ 					return entropy.unpack(mode_id_to_entity_id, get_settings_for);
 diff --git a/src/application/setups/server/server_setup.cpp b/src/application/setups/server/server_setup.cpp
 index 72dbe6d..f6caf98 100644
 --- a/src/application/setups/server/server_setup.cpp
@@ -1697,7 +1876,7 @@ index ce4dfae..fcd2fd3 100644
  
  		auto make_sound_loading_input = [&](const sound_definition& def) {
 diff --git a/src/work.cpp b/src/work.cpp
-index a48a5ce..86c9450 100644
+index a48a5ce..bfd51eb 100644
 --- a/src/work.cpp
 +++ b/src/work.cpp
 @@ -82,6 +82,9 @@
@@ -1720,7 +1899,7 @@ index a48a5ce..86c9450 100644
  */
  extern "C" EMSCRIPTEN_KEEPALIVE int g2e_commandes() {
  	const auto& g = g2e::commandes();
-@@ -350,9 +354,61 @@ extern "C" EMSCRIPTEN_KEEPALIVE int g2e_commandes() {
+@@ -350,9 +354,82 @@ extern "C" EMSCRIPTEN_KEEPALIVE int g2e_commandes() {
  		| (g.grenades << 8)
  		| (g.couteaux ? 4096 : 0)
  		| (g.armes >= 2 ? 8192 : 0)
@@ -1774,6 +1953,27 @@ index a48a5ce..86c9450 100644
 +	g2e::allegement() = std::clamp(niveau, 0, 2);
 +}
 +
++/*
++	Game2Earn : le pire des calculs du jeu en ligne depuis la dernière lecture (voir g2e::reseau), en JSON. Un budget ou un
++	repos positif ou nul change le réglage : les essais comparent ainsi plusieurs réglages dans la même partie.
++*/
++extern "C" EMSCRIPTEN_KEEPALIVE const char* g2e_reseau(const double budget_ms, const double repos) {
++	static std::string texte;
++	auto& r = g2e::reseau();
++
++	texte = typesafe_sprintf(
++		"{\"attente\":%x,\"pas\":%x,\"rejouer\":%x,\"correction\":%x,\"corrections\":%x}",
++		r.pas_en_attente, static_cast<int>(r.ms_des_pas), r.pas_a_rejouer, static_cast<int>(r.ms_correction), r.corrections
++	);
++
++	const auto avant = r;
++	r = g2e::reseau_type();
++	r.budget_des_pas_ms = budget_ms >= 0.0 ? budget_ms : avant.budget_des_pas_ms;
++	r.repos_par_correction = repos >= 0.0 ? repos : avant.repos_par_correction;
++
++	return texte.c_str();
++}
++
 +/* Game2Earn : l'état du match en JSON (vide : pas de match). La page le lit deux fois par seconde. */
 +extern "C" EMSCRIPTEN_KEEPALIVE const char* g2e_etat_match() {
 +	return g2e::etat_match().c_str();
@@ -1782,7 +1982,7 @@ index a48a5ce..86c9450 100644
  bool platform_disables_chat() {
  	return web_cg_disable_chat();
  }
-@@ -3456,6 +3512,13 @@ work_result work(
+@@ -3456,6 +3533,13 @@ work_result work(
  		settings_gui.current_account_id = current_account_id();
  		settings_gui.identity_error = identity->last_error;
  
@@ -1796,7 +1996,7 @@ index a48a5ce..86c9450 100644
  		apply_account_profile();
  
  		if (settings_gui.avatar_changed) {
-@@ -3731,15 +3794,19 @@ work_result work(
+@@ -3731,15 +3815,19 @@ work_result work(
  		}
  
  #if WEB_LOWEND
@@ -1818,7 +2018,7 @@ index a48a5ce..86c9450 100644
  #else
  		const auto& in_fonts = config.gui_fonts;
  #endif
-@@ -4206,6 +4273,7 @@ work_result work(
+@@ -4206,6 +4294,7 @@ work_result work(
  		LOG("Launched mode: %x", augs::enum_to_string(mode));
  
  		if (g2e::actif()) {
@@ -1826,7 +2026,7 @@ index a48a5ce..86c9450 100644
  			LOG("Game2Earn: contexte %x, langue %x, %x traductions.", g2e::etat().contexte, g2e::etat().langue, g2e::etat().traductions.size());
  		}
  
-@@ -4835,6 +4903,20 @@ work_result work(
+@@ -4835,6 +4924,20 @@ work_result work(
  		});
  	};
  
@@ -1847,7 +2047,7 @@ index a48a5ce..86c9450 100644
  	WEBSTATIC auto create_game_gui_deps = [&](const config_json_table& viewing_config) {
  		return game_gui_context_dependencies {
  			get_viewable_defs().image_definitions,
-@@ -5591,7 +5673,10 @@ work_result work(
+@@ -5591,7 +5694,10 @@ work_result work(
  #endif
  				if (ingame_menu.show) {
  					on_specific_setup([&](server_setup& server) {
@@ -1859,7 +2059,7 @@ index a48a5ce..86c9450 100644
  
  						if (!server.is_running()) {
  							ingame_menu.show = false;
-@@ -6522,6 +6607,10 @@ work_result work(
+@@ -6522,6 +6628,10 @@ work_result work(
  	) {
  		const config_json_table& viewing_config = result.viewing_config;
  
@@ -1870,7 +2070,7 @@ index a48a5ce..86c9450 100644
  		setup.control(result.motions);
  		setup.control(result.intents);
  
-@@ -7095,6 +7184,10 @@ work_result work(
+@@ -7095,6 +7205,10 @@ work_result work(
  
  				g2e::en_jeu() = in_direct_gameplay;
  
@@ -1881,7 +2081,7 @@ index a48a5ce..86c9450 100644
  				/*
  					Top-level events, higher than IMGUI.
  				*/
-@@ -8658,7 +8751,16 @@ work_result work(
+@@ -8658,7 +8772,16 @@ work_result work(
  				last_gui_fonts_ratio = new_ratio;
  			}
  
