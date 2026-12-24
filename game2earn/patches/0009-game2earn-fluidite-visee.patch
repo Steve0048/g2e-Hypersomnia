@@ -485,6 +485,267 @@ index 224cbbc..713c98c 100644
  		result.game_controls[key_type::V] = game_intent_type::WIELD_BOMB;
  
  		result.game_controls[key_type::K] = game_intent_type::THROW_PED_GRENADE;
+diff --git a/src/view/mode_gui/arena/arena_buy_menu_gui.cpp b/src/view/mode_gui/arena/arena_buy_menu_gui.cpp
+index 3671309..c7e266c 100644
+--- a/src/view/mode_gui/arena/arena_buy_menu_gui.cpp
++++ b/src/view/mode_gui/arena/arena_buy_menu_gui.cpp
+@@ -25,6 +25,7 @@
+ #include "game/detail/buy_area_in_range.h"
+ 
+ #include "game/detail/flavour_presentation.h"
++#include "game2earn/g2e.h"
+ 
+ void game_image_with_attachments(
+ 	const ltrb precalculated_aabb,
+@@ -209,6 +210,24 @@ result_type arena_buy_menu_gui::perform_imgui(const input_type in) {
+ 
+ 	center_next_window(vec2::square(0.95f), ImGuiCond_Always);
+ 
++	/*
++		Game2Earn : au doigt, la page dessine la boutique (g2e-boutique.js) ; cette fenêtre reste hors de l'écran, elle ne fait
++		que la liste. À la souris, elle laisse la place de la barre du haut.
++	*/
++
++	const bool boutique_de_la_page = g2e::jauges_de_la_page();
++
++	if (boutique_de_la_page) {
++		ImGui::SetNextWindowPos(ImVec2(-9000.f, -9000.f), ImGuiCond_Always);
++	}
++	else if (g2e::barre_de_la_page()) {
++		const auto ecran = ImGui::GetIO().DisplaySize;
++		const auto haut = static_cast<float>(g2e::haut_de_la_page()) * 1.25f;
++
++		ImGui::SetNextWindowSize(ImVec2(std::min(ecran.x * 0.95f, ecran.y * 1.35f), ecran.y - haut - 16.f), ImGuiCond_Always);
++		ImGui::SetNextWindowPos(ImVec2(ecran.x * 0.5f, haut), ImGuiCond_Always, ImVec2(0.5f, 0.f));
++	}
++
+ 	const auto window_name = "Buy menu";
+ 	auto window = scoped_window(window_name, nullptr, ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoResize);
+ 
+@@ -978,6 +997,210 @@ result_type arena_buy_menu_gui::perform_imgui(const input_type in) {
+ 			return !buyable_items_of(category).empty();
+ 		};
+ 
++#if PLATFORM_WEB
++		if (boutique_de_la_page) {
++			/* Un article garde son numéro : la page le renvoie pour acheter. */
++			static std::vector<item_flavour_id> articles;
++			static std::vector<spell_id> sorts;
++			constexpr int premier_sort = 100000;
++
++			auto numero_dans = [](auto& liste, const auto& id) {
++				const auto it = std::find(liste.begin(), liste.end(), id);
++
++				if (it != liste.end()) {
++					return static_cast<int>(it - liste.begin());
++				}
++
++				liste.push_back(id);
++				return static_cast<int>(liste.size()) - 1;
++			};
++
++			struct etat_article {
++				int possedes = 0;
++				int place = 0;
++				bool deja = false;
++				bool possible = false;
++			};
++
++			auto etat_de = [&](const item_flavour_id& f) {
++				etat_article a;
++				a.possedes = static_cast<int>(subject.count_contained(f));
++				a.place = static_cast<int>(num_carryable_pieces(subject, ::get_buy_slot_opts(), f));
++				a.deja = 
++					::calc_once_owning_category(cosm, f) != once_owning_category::NONE
++					&& (a.possedes > 0 || ::owns_once_owning_category_of(subject, f))
++				;
++				a.possible = !a.deja && in.available_money >= price_of(f) && (a.place > 0 || purchase_can_make_room(f));
++				return a;
++			};
++
++			auto sort_possible = [&](const spell_id& s) {
++				return !subject.template get<components::sentience>().is_learnt(s) && in.available_money >= price_of(s);
++			};
++
++			auto& boutique = g2e::boutique();
++			const auto demande = boutique.demande;
++			boutique.demande = -1;
++
++			if (demande >= premier_sort) {
++				if (const auto n = static_cast<std::size_t>(demande - premier_sort); n < sorts.size()) {
++					if (found_in(collect_buyable_spells(), sorts[n]) && sort_possible(sorts[n])) {
++						set_result(sorts[n], false);
++					}
++				}
++			}
++			else if (demande >= 0 && static_cast<std::size_t>(demande) < articles.size()) {
++				const auto f = articles[demande];
++				bool en_vente = false;
++
++				for (const auto& o : owned_weapons) {
++					en_vente = en_vente || o.ammo_piece == f;
++				}
++
++				augs::for_each_enum_except_bounds([&](const buy_menu_type e) {
++					en_vente = en_vente || found_in(buyable_items_of(e), f);
++				});
++
++				if (en_vente && etat_de(f).possible) {
++					set_result(f, false);
++				}
++			}
++
++			static int tour = 0;
++			static money_type dernier_argent = 0;
++
++			const bool vient_d_ouvrir = emscripten_get_now() - boutique.le > 400.0;
++			boutique.le = emscripten_get_now();
++
++			if (vient_d_ouvrir || ++tour % 12 == 0 || dernier_argent != in.available_money) {
++				dernier_argent = in.available_money;
++
++				auto image = [&](const assets::image_id id) {
++					return boutique.chemin_image ? boutique.chemin_image(id.indirection_index, id.version) : std::string();
++				};
++
++				auto oui = [](const bool b) {
++					return b ? std::string("1") : std::string("0");
++				};
++
++				auto decrire = [&](const item_flavour_id& f) {
++					const auto a = etat_de(f);
++					const auto boite = ::aabb_of_game_image_with_attachments(in.images_in_atlas, cosm, f);
++
++					std::string e = "{\"n\":" + std::to_string(numero_dans(articles, f));
++
++					cosm.on_flavour(f, [&](const auto& typed_flavour) {
++						e += ",\"nom\":" + g2e::json(std::string(typed_flavour.get_name()));
++					});
++
++					e += ",\"prix\":" + std::to_string(static_cast<int>(price_of(f)));
++					e += ",\"ok\":" + oui(a.possible) + ",\"deja\":" + oui(a.deja);
++					e += ",\"qte\":" + std::to_string(a.possedes) + ",\"place\":" + std::to_string(a.place);
++					e += ",\"boite\":[" + std::to_string(static_cast<int>(boite.l)) + "," + std::to_string(static_cast<int>(boite.t));
++					e += "," + std::to_string(static_cast<int>(boite.w())) + "," + std::to_string(static_cast<int>(boite.h())) + "],\"img\":[";
++
++					bool premiere = true;
++
++					::presentational_with_attachments(
++						[&](const auto& id, const auto& ou, bool) {
++							const auto chemin = image(id);
++
++							if (chemin.empty()) {
++								return;
++							}
++
++							e += premiere ? "[" : ",[";
++							premiere = false;
++							e += g2e::json(chemin) + "," + std::to_string(static_cast<int>(ou.pos.x)) + "," + std::to_string(static_cast<int>(ou.pos.y));
++							e += "," + std::to_string(static_cast<int>(ou.rotation)) + "]";
++						},
++						cosm,
++						f
++					);
++
++					return e + "]}";
++				};
++
++				std::string e = "{\"argent\":" + std::to_string(static_cast<int>(in.available_money)) + ",\"rayons\":[";
++
++				bool premier_rayon = true;
++
++				auto rayon = [&](const std::string& nom, const std::vector<std::string>& contenu) {
++					if (contenu.empty()) {
++						return;
++					}
++
++					e += premier_rayon ? "" : ",";
++					premier_rayon = false;
++					e += "{\"nom\":" + g2e::json(nom) + ",\"articles\":[";
++
++					for (std::size_t i = 0; i < contenu.size(); ++i) {
++						e += (i ? "," : "") + contenu[i];
++					}
++
++					e += "]}";
++				};
++
++				std::vector<item_flavour_id> munitions;
++
++				for (const auto& o : owned_weapons) {
++					if (!found_in(munitions, o.ammo_piece)) {
++						munitions.push_back(o.ammo_piece);
++					}
++				}
++
++				auto decrire_tous = [&](const std::vector<item_flavour_id>& liste) {
++					std::vector<std::string> contenu;
++
++					for (const auto& f : liste) {
++						contenu.push_back(decrire(f));
++					}
++
++					return contenu;
++				};
++
++				rayon("MUNITIONS", decrire_tous(munitions));
++
++				augs::for_each_enum_except_bounds([&](const buy_menu_type c) {
++					if (c == buy_menu_type::MAIN) {
++						return;
++					}
++
++					if (c != buy_menu_type::SPELLS) {
++						rayon(augs::enum_to_string(c), decrire_tous(buyable_items_of(c)));
++						return;
++					}
++
++					std::vector<std::string> contenu;
++
++					for (const auto& s : collect_buyable_spells()) {
++						std::string d = "{\"n\":" + std::to_string(premier_sort + numero_dans(sorts, s));
++
++						::on_spell(cosm, s, [&](const auto& spell_data) {
++							d += ",\"nom\":" + g2e::json(std::string(spell_data.appearance.name));
++						});
++
++						const bool appris = subject.template get<components::sentience>().is_learnt(s);
++
++						d += ",\"prix\":" + std::to_string(static_cast<int>(price_of(s)));
++						d += ",\"ok\":" + oui(sort_possible(s)) + ",\"deja\":" + oui(appris) + ",\"qte\":" + oui(appris) + ",\"place\":1,\"boite\":null";
++						d += ",\"img\":[[" + g2e::json(image(::get_spell_image(cosm, s))) + ",0,0,0]]}";
++						contenu.push_back(d);
++					}
++
++					rayon("SPELLS", contenu);
++				});
++
++				boutique.contenu = e + "]}";
++			}
++
++			/* Rien d'autre à dessiner. */
++			current_menu = buy_menu_type::MAIN;
++			requested_weapons.clear();
++			return result;
++		}
++#endif
++
+ 		if (current_menu != buy_menu_type::MAIN && !is_category_shown(current_menu)) {
+ 			/*
+ 				E.g. reached with its hotkey.
+@@ -1094,6 +1317,12 @@ result_type arena_buy_menu_gui::perform_imgui(const input_type in) {
+ 	}
+ 	else {
+ 		text_color("You are not in the designated buy area!", red);
++
++		/* Au doigt, cette fenêtre est hors de l'écran : hors de la zone d'achat, la boutique se ferme. */
++		if (boutique_de_la_page) {
++			hide();
++			return result;
++		}
+ 	}
+ 
+ 	current_menu = next_requested_menu;
 diff --git a/src/view/mode_gui/arena/arena_context_tip.h b/src/view/mode_gui/arena/arena_context_tip.h
 index d57fa8a..f880311 100644
 --- a/src/view/mode_gui/arena/arena_context_tip.h
@@ -794,7 +1055,7 @@ index ce4dfae..2f024fd 100644
  			}
  
 diff --git a/src/work.cpp b/src/work.cpp
-index a48a5ce..39dd293 100644
+index a48a5ce..fdc36ec 100644
 --- a/src/work.cpp
 +++ b/src/work.cpp
 @@ -82,6 +82,9 @@
@@ -817,7 +1078,7 @@ index a48a5ce..39dd293 100644
  */
  extern "C" EMSCRIPTEN_KEEPALIVE int g2e_commandes() {
  	const auto& g = g2e::commandes();
-@@ -350,9 +354,46 @@ extern "C" EMSCRIPTEN_KEEPALIVE int g2e_commandes() {
+@@ -350,9 +354,56 @@ extern "C" EMSCRIPTEN_KEEPALIVE int g2e_commandes() {
  		| (g.grenades << 8)
  		| (g.couteaux ? 4096 : 0)
  		| (g.armes >= 2 ? 8192 : 0)
@@ -856,6 +1117,16 @@ index a48a5ce..39dd293 100644
 +	}
 +}
 +
++/* Game2Earn : la boutique ouverte, en JSON (vide : fermée), et l'achat d'un de ses articles. */
++extern "C" EMSCRIPTEN_KEEPALIVE const char* g2e_boutique() {
++	const auto& b = g2e::boutique();
++	return emscripten_get_now() - b.le < 400.0 ? b.contenu.c_str() : "";
++}
++
++extern "C" EMSCRIPTEN_KEEPALIVE void g2e_acheter(const int article) {
++	g2e::boutique().demande = article;
++}
++
 +/* Game2Earn : l'état du match en JSON (vide : pas de match). La page le lit deux fois par seconde. */
 +extern "C" EMSCRIPTEN_KEEPALIVE const char* g2e_etat_match() {
 +	return g2e::etat_match().c_str();
@@ -864,7 +1135,7 @@ index a48a5ce..39dd293 100644
  bool platform_disables_chat() {
  	return web_cg_disable_chat();
  }
-@@ -3456,6 +3497,13 @@ work_result work(
+@@ -3456,6 +3507,13 @@ work_result work(
  		settings_gui.current_account_id = current_account_id();
  		settings_gui.identity_error = identity->last_error;
  
@@ -878,7 +1149,7 @@ index a48a5ce..39dd293 100644
  		apply_account_profile();
  
  		if (settings_gui.avatar_changed) {
-@@ -4206,6 +4254,7 @@ work_result work(
+@@ -4206,6 +4264,7 @@ work_result work(
  		LOG("Launched mode: %x", augs::enum_to_string(mode));
  
  		if (g2e::actif()) {
@@ -886,7 +1157,28 @@ index a48a5ce..39dd293 100644
  			LOG("Game2Earn: contexte %x, langue %x, %x traductions.", g2e::etat().contexte, g2e::etat().langue, g2e::etat().traductions.size());
  		}
  
-@@ -5591,7 +5640,10 @@ work_result work(
+@@ -4835,6 +4894,20 @@ work_result work(
+ 		});
+ 	};
+ 
++#if PLATFORM_WEB
++	g2e::boutique().chemin_image = [&](const int numero, const int version) -> std::string {
++		assets::image_id id;
++		id.indirection_index = static_cast<asset_pool_id_size_type>(numero);
++		id.version = static_cast<asset_pool_id_size_type>(version);
++
++		if (const auto definition = get_viewable_defs().image_definitions.find(id)) {
++			return definition->source_image.path.string();
++		}
++
++		return {};
++	};
++#endif
++
+ 	WEBSTATIC auto create_game_gui_deps = [&](const config_json_table& viewing_config) {
+ 		return game_gui_context_dependencies {
+ 			get_viewable_defs().image_definitions,
+@@ -5591,7 +5664,10 @@ work_result work(
  #endif
  				if (ingame_menu.show) {
  					on_specific_setup([&](server_setup& server) {
@@ -898,7 +1190,7 @@ index a48a5ce..39dd293 100644
  
  						if (!server.is_running()) {
  							ingame_menu.show = false;
-@@ -6522,6 +6574,10 @@ work_result work(
+@@ -6522,6 +6598,10 @@ work_result work(
  	) {
  		const config_json_table& viewing_config = result.viewing_config;
  
@@ -909,7 +1201,7 @@ index a48a5ce..39dd293 100644
  		setup.control(result.motions);
  		setup.control(result.intents);
  
-@@ -7095,6 +7151,10 @@ work_result work(
+@@ -7095,6 +7175,10 @@ work_result work(
  
  				g2e::en_jeu() = in_direct_gameplay;
  
@@ -920,7 +1212,7 @@ index a48a5ce..39dd293 100644
  				/*
  					Top-level events, higher than IMGUI.
  				*/
-@@ -8658,7 +8718,16 @@ work_result work(
+@@ -8658,7 +8742,16 @@ work_result work(
  				last_gui_fonts_ratio = new_ratio;
  			}
  

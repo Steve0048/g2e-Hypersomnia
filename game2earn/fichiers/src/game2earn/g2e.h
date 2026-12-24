@@ -252,6 +252,24 @@ namespace g2e {
 		return e;
 	}
 
+	/*
+		La boutique de la page (écrans tactiles) : ce qui est en vente, en JSON, relevé tant que la boutique est ouverte
+		(arena_buy_menu_gui.cpp) ; l'article demandé par la page (-1 : aucun) ; et le fichier d'une image du jeu, donné par
+		son numéro et sa version (work.cpp).
+	*/
+
+	struct boutique_type {
+		std::string contenu;
+		double le = -1e9;
+		int demande = -1;
+		std::function<std::string(int, int)> chemin_image;
+	};
+
+	inline boutique_type& boutique() {
+		static boutique_type b;
+		return b;
+	}
+
 	inline std::string json(const std::string_view texte) {
 		std::string r = "\"";
 
