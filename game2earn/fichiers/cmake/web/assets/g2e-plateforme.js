@@ -42,6 +42,13 @@ function g2e_message(texte) {
   el.hidden = !texte;
 }
 
+// L'attente, au milieu de l'écran : un cercle qui tourne et une phrase. Vide : l'attente est finie.
+function g2e_attente(texte) {
+  var el = document.getElementById("downloading-text");
+  if (el) el.setAttribute("data-texte", texte || "");
+  document.documentElement.classList.toggle("g2e-parti", !!texte);
+}
+
 function g2e_ecrire(chemin, contenu) {
   var dossier = chemin.slice(0, chemin.lastIndexOf("/"));
   if (dossier && !FS.analyzePath(dossier).exists) FS.mkdirTree(dossier);
@@ -283,9 +290,7 @@ function g2e_lancer(argument) {
   if (g2e_etat.lance) return;
   g2e_etat.lance = true;
   g2e_message("");
-  var attente = document.getElementById("downloading-text");
-  if (attente) attente.setAttribute("data-texte", g2e_etat.contexte === "defi" ? g2e_dit("Entrée dans le match", "Joining the match") : g2e_dit("Préparation du terrain", "Preparing the field"));
-  document.documentElement.classList.add("g2e-parti");
+  g2e_attente(g2e_etat.contexte === "defi" ? g2e_dit("Entrée dans le match", "Joining the match") : g2e_dit("Préparation du terrain", "Preparing the field"));
   console.log("Game2Earn : démarrage du jeu sur " + argument);
   // La fonction globale d'Emscripten : lire Module.callMain quand elle n'est pas exportée arrête le moteur (garde-fou).
   if (typeof callMain === "function") {
@@ -333,7 +338,7 @@ function g2e_au_depart(donnees) {
   if (!salle) return g2e_entrainement(langue, {});
   var listeServeurs = salle.serveur + "/server_list";
   g2e_table(langue).then(function (table) { g2e_etat.traductions = table; });
-  g2e_message(g2e_t("Preparing the match..."));
+  g2e_attente(g2e_dit("Préparation de la partie", "Preparing the game"));
   var lire = function () {
     fetch(salle.serveur + "/salles/" + salle.code + "/acces?jeton=" + encodeURIComponent(salle.jeton), { cache: "no-store" })
       .then(function (r) {
@@ -342,27 +347,32 @@ function g2e_au_depart(donnees) {
       })
       .then(function (a) {
         if (a.etat === "entrainement") {
-          g2e_message("");
+          g2e_attente("");
           return g2e_entrainement(langue, { pseudo: a.pseudo });
         }
         if (a.etat === "preparation") {
-          g2e_message(g2e_t("Your match server is starting near you... a few seconds."));
+          g2e_attente(g2e_dit("Le serveur du match démarre près de toi. Encore quelques secondes.", "Your match server is starting near you. A few more seconds."));
           return setTimeout(lire, 3000);
         }
         if (a.etat === "pret") {
           var adresse = String(a.lien || "").split("/game/")[1];
-          if (!adresse) return g2e_message(g2e_t("The match is no longer available."));
+          if (!adresse) return g2e_indisponible();
           var session = { contexte: "defi", pseudo: a.pseudo, motDePasse: a.motDePasse, listeServeurs: listeServeurs, signalisation: a.signalisation, cle: a.cle };
           return g2e_demarrer_dans_la_plateforme(langue, session, "/game/" + adresse);
         }
-        g2e_message(a.message || g2e_t("The match is no longer available."));
+        g2e_indisponible(a.message);
       })
       .catch(function () {
-        g2e_message(g2e_t("Connecting to the match server... trying again in a moment."));
+        g2e_attente(g2e_dit("La connexion au match tarde. Nouvel essai dans un instant.", "The match is slow to answer. Trying again in a moment."));
         setTimeout(lire, 4000);
       });
   };
   lire();
+}
+
+function g2e_indisponible(message) {
+  g2e_attente("");
+  g2e_message(message || g2e_dit("Ce match n'est plus disponible.", "The match is no longer available."));
 }
 
 // L'entraînement : le joueur choisit entre une partie contre des bots et le tutoriel.
