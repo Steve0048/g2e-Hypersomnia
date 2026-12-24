@@ -353,8 +353,8 @@ function g2e_au_depart(donnees) {
 // L'entraînement : le joueur choisit entre une partie contre des bots et le tutoriel.
 function g2e_entrainement(langue, session) {
   session.contexte = "entrainement";
-  if (!session.pseudo && g2e_barre.infos) session.pseudo = g2e_barre.infos.moi.pseudo;
   g2e_choisir_entrainement(function (choix) {
+    if (!session.pseudo && g2e_barre.infos) session.pseudo = g2e_barre.infos.moi.pseudo;
     if (choix.apprendre) return g2e_demarrer_dans_la_plateforme(langue, session, "/tutorial");
     session.bots = choix;
     g2e_demarrer_dans_la_plateforme(langue, session, "/host");

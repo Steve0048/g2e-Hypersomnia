@@ -1,8 +1,15 @@
 diff --git a/CMakeLists.txt b/CMakeLists.txt
-index bd92ea6..81e51aa 100644
+index bd92ea6..df5bd89 100644
 --- a/CMakeLists.txt
 +++ b/CMakeLists.txt
-@@ -1535,6 +1535,8 @@ if(BUILD_FOR_WEB)
+@@ -1529,12 +1529,14 @@ if(BUILD_FOR_WEB)
+ 		set(INITIAL_MEMORY "1800MB")
+ 	else()
+ 		set(STACK_SIZE "4MB")
+-		set(INITIAL_MEMORY "1200MB")
++		set(INITIAL_MEMORY "640MB")
+ 	endif()
+ 
  	#set(CMAKE_EXE_LINKER_FLAGS "${CMAKE_EXE_LINKER_FLAGS} -sALLOW_MEMORY_GROWTH -Wno-pthreads-mem-growth")
  	set(CMAKE_EXE_LINKER_FLAGS "${CMAKE_EXE_LINKER_FLAGS} -sALLOW_BLOCKING_ON_MAIN_THREAD=1")
  	set(CMAKE_EXE_LINKER_FLAGS "${CMAKE_EXE_LINKER_FLAGS} -s ASSERTIONS=1")

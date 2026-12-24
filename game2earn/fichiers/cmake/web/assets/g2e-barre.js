@@ -26,6 +26,7 @@ function g2e_barre_style() {
     "#g2e-barre .eux .joueur{flex-direction:row-reverse}",
     "#g2e-barre .avatar{--v:1;position:relative;width:40px;height:40px;border-radius:50%;padding:3px;box-sizing:border-box;background:conic-gradient(var(--c) calc(var(--v)*360deg),rgba(20,28,46,.9) 0);box-shadow:0 2px 6px rgba(0,0,0,.5)}",
     "#g2e-barre .avatar span,#g2e-barre .avatar img{position:absolute;inset:3px;width:34px;height:34px;border-radius:50%;object-fit:cover;display:flex;align-items:center;justify-content:center;background:linear-gradient(160deg,#33456e,#17203a);font-weight:700;font-size:15px}",
+    "#g2e-barre .avatar span svg{width:22px;height:22px;opacity:.85}",
     "#g2e-barre .avatar img[hidden]{display:none}",
     "#g2e-barre .nous{--c:#43d3ff}#g2e-barre .eux{--c:#ff5f52}",
     "#g2e-barre .joueur.mort .avatar{filter:grayscale(1) brightness(.55)}",
@@ -69,6 +70,7 @@ function g2e_barre_style() {
 
 var G2E_BARRE_ICONES = {
   pause: '<path d="M9 6v12M15 6v12"/>',
+  bot: '<rect x="5" y="8.5" width="14" height="10" rx="3"/><path d="M12 8.5V5M9.5 13v1M14.5 13v1"/><circle cx="12" cy="4" r="1"/>',
   plus: '<path d="M12 5v14M5 12h14"/>',
   menu: '<path d="M4 6.5h16M4 12h16M4 17.5h16"/>',
   commandes: '<path d="M7 8h10a5 5 0 0 1 4.8 6.3l-.7 2.5a2.5 2.5 0 0 1-4.3 1L15 15.5H9l-1.8 2.3a2.5 2.5 0 0 1-4.3-1l-.7-2.5A5 5 0 0 1 7 8Z"/><path d="M8 10.5v3M6.5 12h3M15.5 11h.01M17.5 13h.01"/>',
@@ -224,7 +226,8 @@ function g2e_barre_montrer() {
       c.joueur = { moi: j.moi, pseudo: nom, fiche: f };
       if (c.nom.textContent !== nom) c.nom.textContent = nom;
       c.niveau.textContent = f && f.niveau ? f.niveau : "";
-      c.initiale.textContent = nom.slice(0, 1).toUpperCase();
+      if (j.bot) { if (!c.initiale.firstElementChild) c.initiale.innerHTML = g2e_barre_icone("bot"); }
+      else c.initiale.textContent = nom.slice(0, 1).toUpperCase();
       var avatar = (f && f.avatar) || "";
       if (avatar && c.image.getAttribute("src") !== avatar) { c.image.src = avatar; c.image.hidden = false; }
       if (!avatar) c.image.hidden = true;
