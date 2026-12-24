@@ -34,6 +34,27 @@ index 82e26d7..e460875 100644
  	/*
  		The list stays until a new one replaces it - a join meanwhile (e.g. Retry after a key mismatch) still finds
  		its server's key there.
+diff --git a/src/application/gui/client/chat_gui.cpp b/src/application/gui/client/chat_gui.cpp
+index 5c38a37..467dffc 100644
+--- a/src/application/gui/client/chat_gui.cpp
++++ b/src/application/gui/client/chat_gui.cpp
+@@ -12,6 +12,7 @@
+ #include "augs/string/format_enum.h"
+ #include "game/messages/mode_notification.h"
+ #include "augs/templates/identity_templates.h"
++#include "game2earn/g2e.h"
+ 
+ void LOG_NOFORMAT(const std::string& f);
+ 
+@@ -206,7 +207,7 @@ bool chat_gui_state::add_entry_from_mode_notification(
+ 		}
+ 		else if constexpr(std::is_same_v<P, overtime_started>) {
+ 			do_entry(
+-				typesafe_sprintf("Overtime. We play to %x.", payload.play_to),
++				typesafe_sprintf(g2e::tr("Overtime. We play to %x."), payload.play_to),
+ 				orange
+ 			);
+ 
 diff --git a/src/application/input/entropy_accumulator.h b/src/application/input/entropy_accumulator.h
 index 5d315df..8e40260 100644
 --- a/src/application/input/entropy_accumulator.h
@@ -1016,7 +1037,7 @@ index d57fa8a..f880311 100644
  					}
  
 diff --git a/src/view/mode_gui/arena/arena_mode_gui.cpp b/src/view/mode_gui/arena/arena_mode_gui.cpp
-index 920f97f..3d678a2 100644
+index 920f97f..62c7697 100644
 --- a/src/view/mode_gui/arena/arena_mode_gui.cpp
 +++ b/src/view/mode_gui/arena/arena_mode_gui.cpp
 @@ -470,6 +470,10 @@ void arena_gui_state::draw_mode_gui(
@@ -1101,6 +1122,20 @@ index 920f97f..3d678a2 100644
  
  			auto& font = val.empty() ? in.gui_fonts.gui : *val[0].format.font;
  
+@@ -1551,11 +1571,11 @@ void arena_gui_state::draw_mode_gui(
+ 				const auto players_str = 
+ 					(s.size() == 1
+ 					? typesafe_sprintf("%x", (*s.begin()).second.get_nickname())
+-					: typesafe_sprintf("%x players", s.size()))
++					: typesafe_sprintf(g2e::tr("%x players"), s.size()))
+ 				;
+ 
+ 				const auto full = 
+-					prnt(white, "Waiting %x for ", best_time_limit)
++					prnt(white, g2e::tr("Waiting %x for "), best_time_limit)
+ 					+ prnt(cyan, players_str)
+ 					+ prnt(white, " to reconnect")
+ 					+ prnt(white, loading_dots)
 @@ -1580,7 +1600,7 @@ void arena_gui_state::draw_mode_gui(
  				const auto left_col = rgba::get_bright_wave(secs / 8.0 + 0.3);
  				const auto right_col = rgba::get_bright_wave(secs / 4.0);
