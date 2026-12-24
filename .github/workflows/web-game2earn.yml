@@ -104,7 +104,7 @@ jobs:
             -DINTROSPECTOR_GENERATOR_PATH=$B/prebuilt-introspector/Introspector-generator \
             -D_CMAKE_TOOLCHAIN_PREFIX=llvm- -DCMAKE_POLICY_VERSION_MINIMUM=3.5 \
             -DGIT_EXECUTABLE=$B/git-hypersomnia \
-            -DUSE_O3=1 -DGENERATE_DEBUG_INFORMATION=0 -DUSE_BIGINT=OFF $GITHUB_WORKSPACE/hypersomnia -G Ninja
+            -DUSE_O3=1 -DLINK_TIME_OPTIMIZATION=1 -DGENERATE_DEBUG_INFORMATION=0 -DUSE_BIGINT=OFF $GITHUB_WORKSPACE/hypersomnia -G Ninja
           # -k 0 : on continue après une erreur, pour voir toutes les erreurs d'un coup.
           ninja -j4 -k 0 > ninja.log 2>&1 || true
           echo "===== Erreurs (uniques) ====="
