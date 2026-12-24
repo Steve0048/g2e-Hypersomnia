@@ -309,6 +309,8 @@
   "Lost connection to the server.": "Connexion perdue. Retour dans le match...",
   "Disconnected from the server.": "Déconnecté du serveur.",
   "Reason:\n": "Raison :\n",
+  "Reason:\n\nThe connection to the server was closed.": "Raison :\n\nLa connexion au match a été coupée.",
+  "The connection to the server was closed.": "La connexion au match a été coupée.",
   "You are not in the designated buy area!": "Tu n'es pas dans la zone d'achat !",
   "Choose your faction": "Choisis ton camp",
   "Current faction": "Camp actuel",
