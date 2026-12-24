@@ -1586,6 +1586,63 @@ index 6489e76..bd5a18f 100644
  
  	const bool should_update_audio = [&]() {
  		if (input.audio_renderer == nullptr) {
+diff --git a/src/view/audiovisual_state/systems/interpolation_system.cpp b/src/view/audiovisual_state/systems/interpolation_system.cpp
+index 2859e84..1e13ed9 100644
+--- a/src/view/audiovisual_state/systems/interpolation_system.cpp
++++ b/src/view/audiovisual_state/systems/interpolation_system.cpp
+@@ -66,6 +66,17 @@ void snap_interpolated_to_logical(cosmos& cosm) {
+ }
+ 
+ void interpolation_system::update_desired_transforms(const cosmos& cosm, const bool use_current_as_previous) {
++	{
++		const auto current_step = static_cast<uint32_t>(cosm.get_total_steps_passed());
++		const auto passed = current_step - last_sampled_step;
++
++		/* Un autre monde, un retour en arrière ou un long arrêt : rien à répartir. */
++		const bool plausible = last_sampled_step != static_cast<uint32_t>(-1) && passed >= 1 && passed <= 8;
++
++		steps_between_samples = plausible && !use_current_as_previous ? static_cast<float>(passed) : 1.0f;
++		last_sampled_step = current_step;
++	}
++
+ 	if (use_current_as_previous) {
+ 		cosm.for_each_having<invariants::interpolation>( 
+ 			[&](const auto& e) {
+@@ -205,8 +216,8 @@ void interpolation_system::integrate_interpolated_transforms(
+ 
+ 				integrated = info.previous_transform.interp_separate(
+ 					info.desired_transform,
+-					::calc_alpha(modes.position, ratio),
+-					::calc_alpha(modes.rotation, ratio)
++					calc_sample_alpha(::calc_alpha(modes.position, ratio)),
++					calc_sample_alpha(::calc_alpha(modes.rotation, ratio))
+ 				);
+ 
+ 				/* 
+diff --git a/src/view/audiovisual_state/systems/interpolation_system.h b/src/view/audiovisual_state/systems/interpolation_system.h
+index 5a0226c..82cf787 100644
+--- a/src/view/audiovisual_state/systems/interpolation_system.h
++++ b/src/view/audiovisual_state/systems/interpolation_system.h
+@@ -21,7 +21,19 @@ class interpolation_system {
+ 	float bullets_alpha = 1.0f;
+ 	float everything_else_alpha = 1.0f;
+ 
++	/*
++		Game2Earn : combien de pas de jeu séparent les deux états entre lesquels on interpole. Les états sont relevés une fois par
++		image : si l'image a duré deux pas, l'état précédent a deux pas de retard, et non un.
++	*/
++
++	float steps_between_samples = 1.0f;
++	uint32_t last_sampled_step = static_cast<uint32_t>(-1);
++
+ public:
++	float calc_sample_alpha(const float alpha) const {
++		return (steps_between_samples - 1.0f + alpha) / steps_between_samples;
++	}
++
+ 	entity_id id_to_integerize;
+ 	float integerize_zoom = 1.0f;
+ 
 diff --git a/src/view/audiovisual_state/systems/light_system.cpp b/src/view/audiovisual_state/systems/light_system.cpp
 index 41624ef..9232724 100644
 --- a/src/view/audiovisual_state/systems/light_system.cpp
@@ -1673,6 +1730,53 @@ index 210ab29..0d7decf 100644
  }
  
  void sound_system::clear() {
+diff --git a/src/view/audiovisual_state/world_camera.cpp b/src/view/audiovisual_state/world_camera.cpp
+index eabe9be..8690a43 100644
+--- a/src/view/audiovisual_state/world_camera.cpp
++++ b/src/view/audiovisual_state/world_camera.cpp
+@@ -231,7 +231,16 @@ void world_camera::tick(
+ 			player_pos = rigid_body.get_position();//entity_to_chase.get_logic_transform().interpolated(dt.view_interpolation_ratio());
+ 				//rigid_body.get_position();
+ 
++			/*
++				Game2Earn : une image peut durer deux pas de jeu. Le déplacement est ramené à un seul pas,
++				sinon la caméra croit que le joueur va deux fois plus vite une image sur deux et tremble.
++			*/
++
++			const auto step_now = static_cast<uint32_t>(cosm.get_total_steps_passed());
++			const auto steps_passed = step_now - last_ticked_step;
++
+ 			if (player_pos != player_position_at_previous_step) {
++				steps_of_last_motion = last_ticked_step != 0xffffffff && steps_passed >= 1 && steps_passed <= 8 ? static_cast<float>(steps_passed) : 1.0f;
+ 				player_position_previously_seen = player_position_at_previous_step;
+ 				player_position_at_previous_step = player_pos;
+ 			}
+@@ -242,7 +251,9 @@ void world_camera::tick(
+ 
+ 			const auto dt_ms = cosm.get_clock().get_real_dt().in_milliseconds();
+ 
+-			const auto pos_dt = player_pos - player_position_previously_seen;
++			last_ticked_step = step_now;
++
++			const auto pos_dt = (player_pos - player_position_previously_seen) / steps_of_last_motion;
+ 			target_value = pos_dt * dt_ms;
+ 
+ 			if (target_value.length() < vec2(additional_position_smoothing.value).length()) {
+diff --git a/src/view/audiovisual_state/world_camera.h b/src/view/audiovisual_state/world_camera.h
+index 8c3844f..8244079 100644
+--- a/src/view/audiovisual_state/world_camera.h
++++ b/src/view/audiovisual_state/world_camera.h
+@@ -97,6 +97,10 @@ private:
+ 
+ 	uint32_t last_area_zoom_query_step = 0xffffffff;
+ 
++	/* Game2Earn : le pas de jeu de l'image précédente, et combien de pas a duré le dernier déplacement relevé. */
++	uint32_t last_ticked_step = 0xffffffff;
++	float steps_of_last_motion = 1.0f;
++
+ 	float after_flash_passed_ms = 0.f;
+ 	float last_registered_flash_mult = 0.f;
+ 	bool request_afterimage = false;
 diff --git a/src/view/game_gui/elements/value_bar.cpp b/src/view/game_gui/elements/value_bar.cpp
 index 50e0f2e..ee19662 100644
 --- a/src/view/game_gui/elements/value_bar.cpp
@@ -2586,6 +2690,19 @@ index 60da51e..6a8ba6a 100644
  		draw_text_indicator_at(instructions_text, one_sixth_t + cell_h + larger_cell_h, rgba(0, 0, 0, 150));
  	}
  
+diff --git a/src/view/rendering_scripts/draw_crosshair_lasers.cpp b/src/view/rendering_scripts/draw_crosshair_lasers.cpp
+index c2f2d33..b6016bf 100644
+--- a/src/view/rendering_scripts/draw_crosshair_lasers.cpp
++++ b/src/view/rendering_scripts/draw_crosshair_lasers.cpp
+@@ -289,7 +289,7 @@ void draw_crosshair_lasers(const draw_crosshair_lasers_input in) {
+ 			std::optional<vec2> dashed_from;
+ 
+ 			for (std::size_t i = 0; i < laser.current.size(); ++i) {
+-				const auto point = i == 0 ? item.get_viewing_transform(in.interpolation).pos : laser.get_interpolated(i, in.interpolation_ratio);
++				const auto point = i == 0 ? item.get_viewing_transform(in.interpolation).pos : laser.get_interpolated(i, in.interpolation.calc_sample_alpha(in.interpolation_ratio));
+ 
+ 				if (laser.first_contact == i) {
+ 					dashed_from = point;
 diff --git a/src/view/rendering_scripts/enqueue_illuminated_rendering_jobs.hpp b/src/view/rendering_scripts/enqueue_illuminated_rendering_jobs.hpp
 index 365e5f3..44cea70 100644
 --- a/src/view/rendering_scripts/enqueue_illuminated_rendering_jobs.hpp
@@ -2688,6 +2805,19 @@ index a121887..ba2f6d1 100644
 +
  			request.subject = entity_id();
  			request.color = temp_light.color;
+ 
+diff --git a/src/view/rendering_scripts/illuminated_rendering.cpp b/src/view/rendering_scripts/illuminated_rendering.cpp
+index 4d222be..d3a9efc 100644
+--- a/src/view/rendering_scripts/illuminated_rendering.cpp
++++ b/src/view/rendering_scripts/illuminated_rendering.cpp
+@@ -570,7 +570,7 @@ void illuminated_rendering(const illuminated_rendering_input in) {
+ 
+ 		const auto alpha = std::clamp(settings.throw_trajectory_alpha, 0.f, 1.f);
+ 		const auto end_alpha = std::clamp(settings.throw_trajectory_end_alpha, 0.f, 1.f);
+-		const auto ratio = static_cast<real32>(in.interpolation_ratio);
++		const auto ratio = interp.calc_sample_alpha(static_cast<real32>(in.interpolation_ratio));
+ 		const auto spin = static_cast<real32>(std::fmod(real_global_time_seconds * explosive_spin_degrees_per_sec, 360.0));
+ 		const auto pulse = static_cast<real32>(0.5 - 0.5 * std::cos(real_global_time_seconds * end_pulses_per_sec * 2.0 * PI<double>));
  
 diff --git a/src/view/rendering_scripts/launch_visibility_jobs.cpp b/src/view/rendering_scripts/launch_visibility_jobs.cpp
 index c2e337c..167be7c 100644
