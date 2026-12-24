@@ -102,6 +102,8 @@ function g2e_ecrire_config(session) {
       webrtc_signalling_server_url: session.signalisation || "",
       client: { record_demo: false, client_chat: { show_recent_chat_messages_num: 0 } },
       performance: g2e_reglages_qualite(g2e_profil()),
+      // Les volumes du jeu sont prévus pour un casque : au haut-parleur d'un téléphone, il ne restait rien.
+      audio_volume: { master: 1, sound_effects: 0.8, music: 0.62 },
     };
     if (session.pseudo) config.client.nickname = session.pseudo;
     if (typeof g2e_ecran_tactile === "function" && g2e_ecran_tactile()) {
@@ -195,6 +197,8 @@ function g2e_ecrire_session(session, table) {
 // Le bouton son de Game2Earn : le moteur lit Module.cg_mute_audio à chaque image (volume général à zéro).
 function g2e_regler_son(actif) {
   if (g2e_etat.module) g2e_etat.module.cg_mute_audio = !actif;
+  g2e_musique.son = !!actif;
+  g2e_musique_regler();
 }
 
 // Le navigateur ne laisse jouer le son qu'après un geste du joueur dans la page qui le joue. Le jeu démarre sur un
@@ -203,6 +207,16 @@ function g2e_regler_son(actif) {
 function g2e_debloquer_son() {
   var audio = typeof AL !== "undefined" && AL.currentCtx && AL.currentCtx.audioCtx;
   if (!audio) return;
+  // Un limiteur en sortie : le jeu peut sonner fort sur un petit haut-parleur sans saturer quand tout tire à la fois.
+  var limiteur = audio.createDynamicsCompressor();
+  limiteur.threshold.value = -10;
+  limiteur.knee.value = 6;
+  limiteur.ratio.value = 12;
+  limiteur.attack.value = 0.003;
+  limiteur.release.value = 0.15;
+  AL.currentCtx.gain.disconnect();
+  AL.currentCtx.gain.connect(limiteur);
+  limiteur.connect(audio.destination);
   // Au doigt, la première commande suffit : pas de message sur le jeu.
   var tactile = typeof g2e_ecran_tactile === "function" && g2e_ecran_tactile();
   var message = g2e_t("Click in the game to turn on the sound.");
@@ -262,16 +276,33 @@ function g2e_alleger_son() {
     ecoute({ audioCtx: ctx.audioCtx, listener: ctx.listener, sources: { values: function () { return de(ctx).values(); } } });
   };
 
+  // Chaque source en réserve restait branchée sur la sortie du navigateur, même muette : quatre mille branchements que son
+  // fil du son recalculait sans arrêt. Il n'avançait plus qu'au quart de sa vitesse sur un ordinateur, et un téléphone
+  // restait muet. Seules les sources qui jouent sont branchées.
+  var brancher = function (src) {
+    (src.panner || src.gain).connect(src.context.gain);
+  };
+  var debrancher = function (src) {
+    try { (src.panner || src.gain).disconnect(src.context.gain); } catch (e) { /* déjà débranchée */ }
+  };
+  var relier = AL.initSourcePanner;
+  AL.initSourcePanner = function (src) {
+    relier(src);
+    if (src.state !== EN_LECTURE) debrancher(src);
+  };
+
   var changer = AL.setSourceState;
   AL.setSourceState = function (src, etat) {
     // Une source au repos a pu manquer un réglage général : elle le reçoit en repartant.
     if (etat === EN_LECTURE) {
       AL.updateSourceGlobal(src);
       AL.updateSourceSpace(src);
+      brancher(src);
     }
     changer(src, etat);
-    if (src.state === EN_LECTURE) de(src.context).add(src);
-    else de(src.context).delete(src);
+    if (src.state === EN_LECTURE) return void de(src.context).add(src);
+    de(src.context).delete(src);
+    debrancher(src);
   };
   AL.scheduleContextAudio = function (ctx) {
     var t = performance.now();
@@ -280,8 +311,10 @@ function g2e_alleger_son() {
     if (document.visibilityState !== "visible") return;
     de(ctx).forEach(function (src) {
       // Un son fini, ou supprimé, sort de la liste.
-      if (src.state !== EN_LECTURE || ctx.sources.get(src.id) !== src) return void de(ctx).delete(src);
-      AL.scheduleSourceAudio(src);
+      if (src.state === EN_LECTURE && ctx.sources.get(src.id) === src) AL.scheduleSourceAudio(src);
+      if (src.state === EN_LECTURE && ctx.sources.get(src.id) === src) return;
+      de(ctx).delete(src);
+      debrancher(src);
     });
   };
 }
@@ -342,6 +375,7 @@ function g2e_t(texte) {
 
 // Ce que la plateforme donne au départ : la langue, la salle du match (serveur g2e-hypersomnia), sinon rien.
 function g2e_au_depart(donnees) {
+  g2e_musique_demarrer();
   var langue = (donnees && donnees.langue) || G2E_LANGUE_DEFAUT;
   var salle = donnees && donnees.salle;
   g2e_etat.langue = langue;

@@ -724,6 +724,24 @@ index 30eac7c..68b340f 100644
  
  		~single_sound_buffer();
  
+diff --git a/src/augs/audio/sound_sizes.h b/src/augs/audio/sound_sizes.h
+index 90cf18f..cd03571 100644
+--- a/src/augs/audio/sound_sizes.h
++++ b/src/augs/audio/sound_sizes.h
+@@ -1,5 +1,13 @@
+ #pragma once
+ #include <cstddef>
+ 
++#if PLATFORM_WEB
++/*
++	Game2Earn : dans un navigateur, chaque source en réserve est un nœud audio de plus. Le jeu en joue une trentaine ; quatre
++	mille étouffaient le fil du son.
++*/
++constexpr std::size_t SOUNDS_SOURCES_IN_POOL = 256;
++#else
+ constexpr std::size_t SOUNDS_SOURCES_IN_POOL = 4000;
++#endif
+ 
 diff --git a/src/augs/misc/measurements.h b/src/augs/misc/measurements.h
 index 3923977..8d016a9 100644
 --- a/src/augs/misc/measurements.h
@@ -1964,6 +1982,64 @@ index 60da51e..6a8ba6a 100644
 +	else if (num_conscious > 0 && !au_doigt) {
  		draw_text_indicator_at(instructions_text, one_sixth_t + cell_h + larger_cell_h, rgba(0, 0, 0, 150));
  	}
+ 
+diff --git a/src/view/rendering_scripts/enqueue_illuminated_rendering_jobs.hpp b/src/view/rendering_scripts/enqueue_illuminated_rendering_jobs.hpp
+index 365e5f3..12e66e7 100644
+--- a/src/view/rendering_scripts/enqueue_illuminated_rendering_jobs.hpp
++++ b/src/view/rendering_scripts/enqueue_illuminated_rendering_jobs.hpp
+@@ -11,6 +11,7 @@
+ #include "view/rendering_scripts/draw_environment_shadows.h"
+ #include "view/audiovisual_state/systems/minimap_sighting_system.h"
+ #include "view/rendering_scripts/draw_finishing_traces.h"
++#include "game2earn/g2e.h"
+ 
+ const rgba CHARACTER_SHADOW_COLOR = rgba(0, 0, 0, 100);
+ const vec2 CHARACTER_SHADOW_OFFSET = vec2(21, 21);
+@@ -632,6 +633,8 @@ void enqueue_illuminated_rendering_jobs(
+ 				pickable_item_to_highlight,
+ 				pickable_color,
+ 				viewed_character,
++				cast_highlight_tex,
++				pieces_visibles = g2e::jauges_de_la_page(),
+ 				shadows  = make_drawing_input(D::DROPPED_ITEMS_SHADOWS),
+ 				borders  = make_drawing_input(D::DROPPED_ITEMS_BORDERS),
+ 				diffuse  = make_drawing_input(D::DROPPED_ITEMS_DIFFUSE),
+@@ -798,6 +801,36 @@ void enqueue_illuminated_rendering_jobs(
+ 							auto shadow_color = rgba(0, 0, 0, 120);
+ 							shadow_color.mult_alpha(shadow_alpha);
+ 
++							/*
++								Game2Earn : sur un téléphone, une pièce de seize pixels se perd dans le décor. Au doigt, elle est deux fois
++								plus grande, cernée de noir, sur un halo de sa couleur qui bat avec elle. On la ramasse au même endroit.
++							*/
++
++							if constexpr(remove_cref<decltype(typed_item)>::template has<invariants::touch_collectible>()) {
++								if (pieces_visibles) {
++									constexpr auto agrandie = 2.f;
++									constexpr auto cernee = 2.4f;
++
++									const auto pos = typed_item.get_viewing_transform(diffuse.interp).pos;
++									const auto couleur = typed_item.template get<invariants::touch_collectible>().associated_col;
++
++									auto halo = couleur;
++									halo.a = static_cast<rgba_channel>(70.f + 60.f * overlay_alpha);
++									shadows.drawer.aabb_centered(cast_highlight_tex, pos, vec2i::square(static_cast<int>(74.f + 14.f * overlay_alpha)), halo);
++
++									::specific_draw_color_highlight(typed_item, rgba(0, 0, 0, 210), borders, make_offset_input, vec2::square(cernee));
++
++									::specific_entity_drawer(typed_item, diffuse, [&](auto piece, const auto& manager, const auto& input) {
++										piece.size = vec2i(vec2(piece.size) * agrandie);
++										augs::draw(piece, manager, make_offset_input(input));
++									});
++
++									::specific_draw_color_highlight(typed_item, rgba(255, 255, 255, 60).mult_alpha(overlay_alpha), overlays, make_offset_input, vec2::square(agrandie));
++
++									return;
++								}
++							}
++
+ 							auto overlay_color = rgba(255, 255, 255, touch_collectible ? 100 : 40);
+ 							overlay_color.mult_alpha(overlay_alpha);
  
 diff --git a/src/view/rendering_scripts/for_each_vis_request.h b/src/view/rendering_scripts/for_each_vis_request.h
 index a121887..ba2f6d1 100644

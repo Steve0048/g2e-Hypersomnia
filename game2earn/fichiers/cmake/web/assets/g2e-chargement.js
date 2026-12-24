@@ -212,6 +212,8 @@ function g2e_chargement_finir() {
   try { localStorage.setItem(G2E_DUREE_CLE + "-" + g2e_chargement.genre, String(Math.round(performance.now() - g2e_chargement.debut))); } catch (_) {}
   el.classList.add("fini");
   setTimeout(function () { el.remove(); }, 400);
+  if (g2e_barre.etat) g2e_musique_match(g2e_barre.etat);
+  else g2e_musique_moment("action");
 }
 
 // Masqué dès que le joueur a son personnage à l'écran. Dans un défi, le jeu montre lui-même la connexion et ses erreurs :

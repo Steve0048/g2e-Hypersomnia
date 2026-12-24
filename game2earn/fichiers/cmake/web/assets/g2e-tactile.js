@@ -68,7 +68,7 @@ function g2e_vibrer(ms) {
 // --- Les réglages du joueur, gardés sur cet appareil --------------------------------------------------------------------
 
 var G2E_REGLAGES_CLE = "g2e-hypersomnia-commandes-2";
-var G2E_REGLAGES_DEFAUT = { boutons: {}, joystick: 1, opacite: 1, aide: 0.6, tir: "auto", vibrer: true, vu: 0 };
+var G2E_REGLAGES_DEFAUT = { boutons: {}, joystick: 1, opacite: 1, aide: 0.6, tir: "auto", vibrer: true, musique: true, vu: 0 };
 
 function g2e_lire_reglages() {
   var r = Object.assign({}, G2E_REGLAGES_DEFAUT, { boutons: {} });
@@ -82,6 +82,7 @@ function g2e_lire_reglages() {
       r.aide = borne(garde.aide, 0, 1, 0.6);
       r.tir = ["auto", "bord", "bouton"].indexOf(garde.tir) >= 0 ? garde.tir : "auto";
       r.vibrer = garde.vibrer !== false;
+      r.musique = garde.musique !== false;
       r.vu = borne(garde.vu, 0, 99, 0);
     }
   } catch (_) {}
@@ -266,6 +267,7 @@ function g2e_creer_interface() {
     '<label><span>' + g2e_dit("Taille des joysticks", "Stick size") + '</span><input type="range" data-reglage="joystick" min="0.7" max="1.5" step="0.05"></label>' +
     '<label><span>' + g2e_dit("Opacité", "Opacity") + '</span><input type="range" data-reglage="opacite" min="0.3" max="1" step="0.05"></label>' +
     '<label><span>' + g2e_dit("Vibrations", "Vibration") + '</span><input type="checkbox" data-reglage="vibrer"></label>' +
+    '<label><span>' + g2e_dit("Musique", "Music") + '</span><input type="checkbox" data-reglage="musique"></label>' +
     "<h3>" + g2e_dit("Boutons", "Buttons") + "</h3><p>" + g2e_dit("Glisse un bouton pour le déplacer. Touche-le pour régler sa taille.", "Drag a button to move it. Tap it to change its size.") + "</p>" +
     '<label><span>' + g2e_dit("Taille du bouton", "Button size") + '</span><input type="range" data-reglage="taille" min="0.6" max="1.8" step="0.05"></label>' +
     '<div class="actions"><a data-action="defaut">' + g2e_dit("Par défaut", "Reset") + '</a><a data-action="fini" class="ok">' + g2e_dit("Terminé", "Done") + "</a></div></div>";
@@ -325,6 +327,9 @@ function g2e_creer_interface() {
   function montrerReglages() {
     ["aide", "joystick", "opacite"].forEach(function (c) { q('[data-reglage="' + c + '"]').value = reglages[c]; });
     q('[data-reglage="vibrer"]').checked = reglages.vibrer;
+    q('[data-reglage="musique"]').checked = reglages.musique;
+    g2e_musique.voulue = reglages.musique;
+    g2e_musique_regler();
     var o = choisi && reglages.boutons[choisi.getAttribute("data-id")];
     q('[data-reglage="taille"]').value = (o && o.s) || 1;
     q('[data-reglage="taille"]').disabled = !choisi;
@@ -349,6 +354,10 @@ function g2e_creer_interface() {
       var id = choisi.getAttribute("data-id");
       reglages.boutons[id] = Object.assign({}, reglages.boutons[id], { s: Number(e.target.value) });
     } else if (cle === "vibrer") reglages.vibrer = e.target.checked;
+    else if (cle === "musique") {
+      reglages.musique = g2e_musique.voulue = e.target.checked;
+      g2e_musique_regler();
+    }
     else if (cle) reglages[cle] = Number(e.target.value);
     placer();
     g2e_garder_reglages(reglages);

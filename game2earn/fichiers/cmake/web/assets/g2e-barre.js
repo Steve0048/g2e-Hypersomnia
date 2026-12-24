@@ -218,6 +218,7 @@ function g2e_barre_lire() {
   if (!texte) return;
   try { g2e_barre.etat = JSON.parse(texte); } catch (_) { return; }
   g2e_barre_montrer();
+  g2e_musique_match(g2e_barre.etat);
   if (typeof g2e_suivre_match === "function") g2e_suivre_match(g2e_barre.etat);
 }
 
