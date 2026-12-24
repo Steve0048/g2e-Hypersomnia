@@ -736,7 +736,7 @@ function g2e_ecran_tactile() {
 // téléphones). Si le téléphone n'arrive pas à suivre, on la calcule un peu moins fine, tant que cela aide vraiment.
 var G2E_FINESSES = [1.5, 1.25, 1.05, 0.9];
 var G2E_FINESSE_CLE = "g2e-hypersomnia-finesse";
-var g2e_image = { niveau: 0, depart: 0, debut: 0, images: 0, travail: 0, avant: 0, fige: false, essai: 0 };
+var g2e_image = { niveau: 0, depart: 0, debut: 0, images: 0, travail: 0, avant: 0, fige: false, essai: 0, joue: 0, lent: 0, derniere: 0 };
 
 // La finesse trouvée la dernière fois sert dès le départ. Une fois sur huit, on retente un cran au-dessus : une partie
 // jouée téléphone chaud ou batterie faible ne condamne pas les suivantes.
@@ -822,6 +822,13 @@ function g2e_adapter_charge(ips, travail) {
 // l'affichage qui peine. On baisse la finesse d'un cran ; si cela n'a rien changé, on la remet et on n'y touche plus.
 function g2e_adapter_finesse(t) {
   var m = g2e_image;
+  // Les huit premières secondes ne comptent pas : le moteur chauffe (premiers sons, premiers effets), et changer la taille
+  // de l'image à ce moment-là ajoutait un arrêt d'un quart de seconde à chaque début de partie.
+  if (m.derniere && t - m.derniere < 400) m.joue += t - m.derniere;
+  if (m.joue < 8000) {
+    m.derniere = t;
+    return;
+  }
   if (!m.debut || t - m.derniere > 400) {
     m.debut = t;
     m.images = 0;
@@ -836,6 +843,7 @@ function g2e_adapter_finesse(t) {
   g2e_adapter_charge(ips, travail);
   g2e_tactile.mesure = { ips: ips, travail: travail, finesse: g2e_finesse(), charge: g2e_charge.niveau };
   if (m.fige || !g2e_tactile.ecranTactile) return;
+  m.lent = ips < 52 && travail < 15 ? m.lent + 1 : 0;
   if (m.essai) {
     var gagne = ips > m.avant * 1.08;
     m.essai = 0;
@@ -848,10 +856,14 @@ function g2e_adapter_finesse(t) {
     g2e_garder_finesse();
   }
   // Deux crans au plus par partie : le texte du jeu garde la taille choisie au départ (work.cpp, polices).
-  if (ips < 52 && travail < 15 && m.niveau < Math.min(m.depart + 2, G2E_FINESSES.length - 1)) {
+  // Cinq secondes de suite, pas une seule : un à-coup passager ne justifie pas de refaire l'image.
+  if (m.lent >= 2 && m.niveau < Math.min(m.depart + 2, G2E_FINESSES.length - 1)) {
     m.avant = ips;
     m.essai = 1;
+    m.lent = 0;
     m.niveau++;
+    // La seconde du changement de taille ne compte pas : son à-coup ferait croire que la baisse n'a rien donné.
+    m.joue = 7000;
   }
 }
 
