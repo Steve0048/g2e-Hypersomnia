@@ -762,7 +762,17 @@ function g2e_finesse() {
   return Math.min(window.devicePixelRatio || 1, g2e_tactile.ecranTactile ? G2E_FINESSES[g2e_image.niveau] : 2);
 }
 
+// Lire la taille de la page oblige le navigateur à la recalculer (près d'une milliseconde sur un petit téléphone) : on ne
+// le fait que si la finesse ou l'écran change, et deux fois par seconde par sécurité.
+var g2e_taille = { tours: 0, finesse: 0 };
+
+function g2e_suivre_taille() {
+  if (g2e_taille.finesse !== g2e_image.niveau || ++g2e_taille.tours >= 30) g2e_taille_canvas();
+}
+
 function g2e_taille_canvas() {
+  g2e_taille.tours = 0;
+  g2e_taille.finesse = g2e_image.niveau;
   if (!g2e_tactile.ecranTactile) return;
   var canvas = document.getElementById("canvas");
   if (!canvas) return;
@@ -773,6 +783,39 @@ function g2e_taille_canvas() {
     canvas.width = w;
     canvas.height = h;
   }
+}
+
+// Moins de 52 images par seconde parce que le calcul lui-même est trop long (13 ms ou plus par image) : baisser la finesse
+// n'y ferait rien. Le moteur s'allège alors d'un cran (g2e.h, allegement), après cinq secondes de suite, et s'en souvient ;
+// une partie sur huit retente un cran au-dessus.
+var G2E_CHARGE_CLE = "g2e-hypersomnia-charge";
+var g2e_charge = { niveau: 0, suite: 0 };
+
+function g2e_appliquer_charge(module) {
+  if (typeof module._g2e_alleger === "function") module._g2e_alleger(g2e_charge.niveau);
+}
+
+(function () {
+  try {
+    var garde = JSON.parse(localStorage.getItem(G2E_CHARGE_CLE) || "{}");
+    var n = Math.max(0, Math.min(2, Math.floor(Number(garde.niveau) || 0)));
+    var parties = (Math.floor(Number(garde.parties)) || 0) + 1;
+    if (n > 0 && parties % 8 === 0) n--;
+    g2e_charge.niveau = n;
+    localStorage.setItem(G2E_CHARGE_CLE, JSON.stringify({ niveau: n, parties: parties }));
+  } catch (_) {}
+})();
+
+function g2e_adapter_charge(ips, travail) {
+  g2e_charge.suite = ips < 52 && travail >= 13 ? g2e_charge.suite + 1 : 0;
+  if (g2e_charge.suite < 2 || g2e_charge.niveau >= 2) return;
+  g2e_charge.suite = 0;
+  g2e_charge.niveau++;
+  g2e_appliquer_charge(g2e_tactile.module);
+  try {
+    var garde = JSON.parse(localStorage.getItem(G2E_CHARGE_CLE) || "{}");
+    localStorage.setItem(G2E_CHARGE_CLE, JSON.stringify({ niveau: g2e_charge.niveau, parties: Math.floor(Number(garde.parties)) || 0 }));
+  } catch (_) {}
 }
 
 // Toutes les 2,5 secondes de jeu : moins de 52 images par seconde alors que le calcul du jeu laisse de la marge, c'est
@@ -790,8 +833,9 @@ function g2e_adapter_finesse(t) {
   var ips = (m.images * 1000) / (t - m.debut);
   var travail = (g2e_travail.total - m.travail) / m.images;
   m.debut = 0;
-  g2e_tactile.mesure = { ips: ips, travail: travail, finesse: g2e_finesse() };
-  if (m.fige) return;
+  g2e_adapter_charge(ips, travail);
+  g2e_tactile.mesure = { ips: ips, travail: travail, finesse: g2e_finesse(), charge: g2e_charge.niveau };
+  if (m.fige || !g2e_tactile.ecranTactile) return;
   if (m.essai) {
     var gagne = ips > m.avant * 1.08;
     m.essai = 0;
@@ -848,6 +892,7 @@ function g2e_tactile_demarrer(module) {
   var racine = g2e_tactile.ecranTactile ? g2e_creer_interface() : null;
   window.addEventListener("resize", g2e_taille_canvas);
   g2e_taille_canvas();
+  g2e_appliquer_charge(module);
   var avant = 0;
 
   function image(t) {
@@ -861,12 +906,10 @@ function g2e_tactile_demarrer(module) {
       if (!enJeu && g2e_tactile.toutLacher) g2e_tactile.toutLacher();
     }
     if (enJeu) {
-      if (racine) {
-        g2e_adapter_finesse(t);
-        if (!racine.classList.contains("edition")) g2e_tactile.image(t, dt);
-      }
+      g2e_adapter_finesse(t);
+      if (racine && !racine.classList.contains("edition")) g2e_tactile.image(t, dt);
     }
-    g2e_taille_canvas();
+    g2e_suivre_taille();
     g2e_manette();
     requestAnimationFrame(image);
   }

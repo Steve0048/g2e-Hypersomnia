@@ -104,6 +104,28 @@ index 5d315df..8e40260 100644
  		if (handle) {
  			if (const auto crosshair_motion = mapped_or_nullptr(motions, motion_type)) {
  				if (const auto crosshair = handle.find_crosshair()) {
+diff --git a/src/application/main/cached_visibility_data.h b/src/application/main/cached_visibility_data.h
+index 99a659e..2e8306d 100644
+--- a/src/application/main/cached_visibility_data.h
++++ b/src/application/main/cached_visibility_data.h
+@@ -44,8 +44,17 @@ struct light_shadows_cache_entry {
+ 	augs::vertex_triangle_buffer low_shadow_masks;
+ };
+ 
++/* Game2Earn : de quoi savoir si le dernier champ de vision peut servir une image de plus (launch_visibility_jobs.cpp). */
++struct fow_garde_type {
++	bool reutilisable = false;
++	entity_id sujet;
++	vec2 oeil;
++	vec2 regard;
++};
++
+ struct cached_visibility_data {
+ 	visibility_response fow_response;
++	fow_garde_type fow_garde;
+ 	std::vector<visibility_response> light_responses;
+ 	std::vector<visibility_request> light_requests;
+ 
 diff --git a/src/application/network/client_adapter.h b/src/application/network/client_adapter.h
 index 2993e64..3d1232c 100644
 --- a/src/application/network/client_adapter.h
@@ -585,6 +607,73 @@ index 224cbbc..713c98c 100644
  		result.game_controls[key_type::V] = game_intent_type::WIELD_BOMB;
  
  		result.game_controls[key_type::K] = game_intent_type::THROW_PED_GRENADE;
+diff --git a/src/view/audiovisual_state/audiovisual_state.cpp b/src/view/audiovisual_state/audiovisual_state.cpp
+index 6489e76..bd5a18f 100644
+--- a/src/view/audiovisual_state/audiovisual_state.cpp
++++ b/src/view/audiovisual_state/audiovisual_state.cpp
+@@ -35,6 +35,7 @@
+ #include "view/damage_indication_settings.h"
+ #include "view/game_drawing_settings.h"
+ #include "game/messages/collected_message.h"
++#include "game2earn/g2e.h"
+ //#include "augs/log.h"
+ 
+ template <class E>
+@@ -351,7 +352,14 @@ void audiovisual_state::advance(const audiovisual_advance_input input) {
+ 	synchronous_facade();
+ 
+ 	launch_particle_jobs();
+-	launch_wandering_pixels_jobs();
++	if (g2e::allegement() > 0) {
++		/* Game2Earn : le calcul peine, on se passe des poussières qui flottent. */
++		input.dedicated[D::ILLUMINATING_WANDERING_PIXELS].triangles.clear();
++		input.dedicated[D::DIM_WANDERING_PIXELS].triangles.clear();
++	}
++	else {
++		launch_wandering_pixels_jobs();
++	}
+ 
+ 	const bool should_update_audio = [&]() {
+ 		if (input.audio_renderer == nullptr) {
+diff --git a/src/view/audiovisual_state/systems/light_system.cpp b/src/view/audiovisual_state/systems/light_system.cpp
+index 41624ef..9232724 100644
+--- a/src/view/audiovisual_state/systems/light_system.cpp
++++ b/src/view/audiovisual_state/systems/light_system.cpp
+@@ -29,6 +29,7 @@
+ #include "view/audiovisual_state/systems/light_system.h"
+ #include "view/audiovisual_state/systems/interpolation_system.h"
+ #include "view/audiovisual_state/systems/particles_simulation_system.h"
++#include <array>
+ #include "augs/graphics/shader.hpp"
+ #include "view/audiovisual_state/systems/legacy_light_mults.h"
+ 
+@@ -90,10 +91,23 @@ static void draw_light_area(
+ 
+ 	polygon.clear();
+ 
+-	const auto circumscribed_radius = radius / std::cos(PI<real32> / num_sides) + 2.0f;
++	/* Game2Earn : les trente-deux directions sont toujours les mêmes, inutile de les recalculer pour chaque lumière. */
++	static const auto directions = []() {
++		std::array<vec2, num_sides> out;
+ 
+-	for (int i = 0; i < num_sides; ++i) {
+-		polygon.push_back(center + vec2::from_degrees(360.0f * i / num_sides) * circumscribed_radius);
++		for (int i = 0; i < num_sides; ++i) {
++			out[i] = vec2::from_degrees(360.0f * i / num_sides);
++		}
++
++		return out;
++	}();
++
++	static const auto agrandir = 1.0f / std::cos(PI<real32> / num_sides);
++
++	const auto circumscribed_radius = radius * agrandir + 2.0f;
++
++	for (const auto& direction : directions) {
++		polygon.push_back(center + direction * circumscribed_radius);
+ 	}
+ 
+ 	auto clip = [&](auto inside, auto intersect) {
 diff --git a/src/view/audiovisual_state/systems/particles_simulation_system.cpp b/src/view/audiovisual_state/systems/particles_simulation_system.cpp
 index ea39a31..9446f04 100644
 --- a/src/view/audiovisual_state/systems/particles_simulation_system.cpp
@@ -610,6 +699,29 @@ index ea39a31..9446f04 100644
  					try {
  						caches.try_emplace(id, particles_simulation_system::continuous_particles_cache { { particles->start.positioning, *particles, manager, rng, settings }, { typed_handle.get_name() } });
  					}
+diff --git a/src/view/audiovisual_state/systems/sound_system.cpp b/src/view/audiovisual_state/systems/sound_system.cpp
+index 210ab29..0d7decf 100644
+--- a/src/view/audiovisual_state/systems/sound_system.cpp
++++ b/src/view/audiovisual_state/systems/sound_system.cpp
+@@ -26,6 +26,7 @@
+ #include "view/audiovisual_state/flashbang_math.h"
+ #include "game/detail/find_absolute_or_local_transform.h"
+ #include "augs/log.h"
++#include "game2earn/g2e.h"
+ 
+ /*
+ 	Past sound_system_settings::max_shell_sounds_per_gun, the oldest shell sounds of the gun fade out this fast.
+@@ -69,7 +70,9 @@ const cosmos& sound_system::update_properties_input::get_cosmos() const {
+ }
+ 
+ bool sound_system::update_properties_input::short_sound_limit_exceeded() const {
+-	return static_cast<int>(owner.short_sounds.size()) >= settings.max_short_sounds;
++	/* Game2Earn : le calcul peine, moins de sons à la fois. */
++	const auto limite = g2e::allegement() > 0 ? std::min(settings.max_short_sounds, 8) : settings.max_short_sounds;
++	return static_cast<int>(owner.short_sounds.size()) >= limite;
+ }
+ 
+ void sound_system::clear() {
 diff --git a/src/view/game_gui/elements/value_bar.cpp b/src/view/game_gui/elements/value_bar.cpp
 index 50e0f2e..ee19662 100644
 --- a/src/view/game_gui/elements/value_bar.cpp
@@ -1365,8 +1477,133 @@ index 60da51e..6a8ba6a 100644
  		draw_text_indicator_at(instructions_text, one_sixth_t + cell_h + larger_cell_h, rgba(0, 0, 0, 150));
  	}
  
+diff --git a/src/view/rendering_scripts/for_each_vis_request.h b/src/view/rendering_scripts/for_each_vis_request.h
+index a121887..ba2f6d1 100644
+--- a/src/view/rendering_scripts/for_each_vis_request.h
++++ b/src/view/rendering_scripts/for_each_vis_request.h
+@@ -1,5 +1,6 @@
+ #pragma once
+ #include "game/enums/filters.h"
++#include "game2earn/g2e.h"
+ 
+ class particles_simulation_system;
+ 
+@@ -102,6 +103,12 @@ void for_each_light_vis_request(
+ 				request.filter = predefined_queries::light();
+ 			}
+ 
++			if (g2e::allegement() > 1) {
++				/* Game2Earn : le calcul peine, l'éclair d'un tir (quelques images) ne projette pas d'ombres. */
++				request.filter = b2Filter();
++				request.filter.maskBits = 0;
++			}
++
+ 			request.subject = entity_id();
+ 			request.color = temp_light.color;
+ 
+diff --git a/src/view/rendering_scripts/launch_visibility_jobs.cpp b/src/view/rendering_scripts/launch_visibility_jobs.cpp
+index c2e337c..167be7c 100644
+--- a/src/view/rendering_scripts/launch_visibility_jobs.cpp
++++ b/src/view/rendering_scripts/launch_visibility_jobs.cpp
+@@ -18,6 +18,7 @@
+ #include "view/rendering_scripts/shadow_casters.h"
+ #include "view/rendering_scripts/launch_visibility_jobs.h"
+ #include "application/main/cached_visibility_data.h"
++#include "game2earn/g2e.h"
+ 
+ /*
+ 	Cache entries of lights out of sight for this many frames are dropped.
+@@ -195,13 +196,16 @@ void enqueue_visibility_jobs(
+ 
+ 			auto light_job = [&cosm, request, &response, &triangles, &penumbras, &shadow_masks, &low_shadow_masks, smoothness_mult, &stats, cache_entry]() {
+ 				const auto counters_before = thread_physics_query_counters;
+-				const auto started = std::chrono::steady_clock::now();
++
++				/* Game2Earn : lire l'heure deux fois par lumière et par image coûte, pour une statistique que personne ne voit. */
++				const bool chronometrer = !g2e::actif();
++				const auto started = chronometrer ? std::chrono::steady_clock::now() : std::chrono::steady_clock::time_point();
+ 
+ 				bool reused = false;
+ 
+ 				auto add_stats = augs::scope_guard([&]() {
+ 					const auto& counters = thread_physics_query_counters;
+-					const auto elapsed = std::chrono::steady_clock::now() - started;
++					const auto elapsed = chronometrer ? std::chrono::steady_clock::now() - started : std::chrono::steady_clock::duration::zero();
+ 
+ 					stats.ray_casts += counters.ray_casts - counters_before.ray_casts;
+ 					stats.aabb_queries += counters.aabb_queries - counters_before.aabb_queries;
+@@ -293,6 +297,35 @@ void enqueue_visibility_jobs(
+ 		const auto eye = viewed_character_transform.pos;
+ 		const auto full_size = fog_of_war.get_real_size();
+ 
++		auto& fow_response = cached_visibility.fow_response;
++		auto& fow_triangles = dedicated[D::FOG_OF_WAR].triangles;
++
++		/*
++			Game2Earn : quand le calcul peine (g2e::allegement), le champ de vision sert deux images de suite, sauf si le joueur
++			a sauté ou s'est retourné entre-temps. Il est alors calculé un peu plus large que l'écran, pour ne pas laisser de bord
++			vide quand la caméra avance.
++		*/
++
++		const bool alleger = g2e::allegement() > 0;
++		auto& garde = cached_visibility.fow_garde;
++
++		if (
++			alleger
++			&& garde.reutilisable
++			&& garde.sujet == subject
++			&& (garde.oeil - eye).length() < 48.0f
++			&& garde.regard.degrees_between(fow_look_direction) < 8.0f
++		) {
++			garde.reutilisable = false;
++			vis_response_to_triangles(fow_response, fow_triangles, white, garde.oeil);
++			return;
++		}
++
++		garde.reutilisable = alleger;
++		garde.sujet = subject;
++		garde.oeil = eye;
++		garde.regard = fow_look_direction;
++
+ 		/*
+ 			Rays only where the fog of war can show at all: within the screen, if it's needed only there,
+ 			and within the field of view angle - both its consumers draw it through fog_of_war.fsh, which cuts the rest.
+@@ -302,8 +335,13 @@ void enqueue_visibility_jobs(
+ 
+ 		const auto only_within = [&]() {
+ 			auto needed = ltrb::center_and_size(eye, full_size);
++			auto screen = fow_needed_only_in;
++
++			if (alleger && screen.has_value()) {
++				screen->expand_from_center(vec2::square(96.0f));
++			}
+ 
+-			if (fow_needed_only_in.has_value() && !needed.clip_by(*fow_needed_only_in)) {
++			if (screen.has_value() && !needed.clip_by(*screen)) {
+ 				/*
+ 					Nothing of the fog of war is on the screen - clip_by would leave the world's origin.
+ 				*/
+@@ -311,7 +349,7 @@ void enqueue_visibility_jobs(
+ 				needed = ltrb::center_and_size(eye, vec2::zero);
+ 			}
+ 
+-			const auto fov_margin_degrees = 3.0f;
++			const auto fov_margin_degrees = alleger ? 12.0f : 3.0f;
+ 
+ 			auto result = augs::calc_sector_within_rect_aabb(
+ 				eye,
+@@ -339,9 +377,6 @@ void enqueue_visibility_jobs(
+ 		request.only_within = only_within;
+ 		request.subject = subject;
+ 
+-		auto& fow_response = cached_visibility.fow_response;
+-		auto& fow_triangles = dedicated[D::FOG_OF_WAR].triangles;
+-
+ 		auto fow_job = [request, &cosm, &fow_response, &fow_triangles]() {
+ 			visibility_system().calc_visibility(cosm, request, fow_response);
+ 			vis_response_to_triangles(fow_response, fow_triangles, white, request.eye_transform.pos);
 diff --git a/src/view/viewables/streaming/viewables_streaming.cpp b/src/view/viewables/streaming/viewables_streaming.cpp
-index ce4dfae..2f024fd 100644
+index ce4dfae..fcd2fd3 100644
 --- a/src/view/viewables/streaming/viewables_streaming.cpp
 +++ b/src/view/viewables/streaming/viewables_streaming.cpp
 @@ -21,6 +21,7 @@
@@ -1377,20 +1614,71 @@ index ce4dfae..2f024fd 100644
  
  #if PLATFORM_WEB && !WEB_SINGLETHREAD
  #include "augs/templates/main_thread_queue.h"
-@@ -178,7 +179,10 @@ void viewables_streaming::load_all(const viewables_load_input in) {
+@@ -90,7 +91,7 @@ void viewables_streaming::load_all(const viewables_load_input in) {
+ 	const auto& new_all_defs = in.new_defs;
+ 	auto& now_all_defs = now_loaded_viewables_defs;
+ 
+-	auto gui_fonts = in.gui_fonts;
++	const auto& gui_fonts = in.gui_fonts;
+ 	const auto& necessary_image_definitions = in.necessary_image_definitions;
+ 	const auto settings = in.settings;
+ 	const auto& unofficial_content_dir = in.unofficial_content_dir;
+@@ -141,6 +142,26 @@ void viewables_streaming::load_all(const viewables_load_input in) {
+ 		}
+ 	}
+ 
++	/*
++		Game2Earn : comparer un à un les chemins de toutes les images, des polices et des sons coûte à chaque image, et ils ne
++		changent qu'avec la carte. On regarde donc une image sur trente-deux, et tout de suite si les définitions ne sont plus
++		au même endroit ou plus aussi nombreuses.
++	*/
++	static unsigned image_des_definitions = 0;
++	static const all_viewables_defs* definitions_vues = nullptr;
++
++	const bool comparer_les_definitions =
++		!g2e::actif()
++		|| image_des_definitions++ % 32 == 0
++		|| definitions_vues != std::addressof(new_all_defs)
++		|| new_all_defs.image_definitions.size() != now_all_defs.image_definitions.size()
++		|| new_all_defs.sounds.size() != now_all_defs.sounds.size()
++		|| rescan_for_modified_images
++		|| rescan_for_modified_sounds
++	;
++
++	definitions_vues = std::addressof(new_all_defs);
++
+ 	/* General atlas pass */
+ 
+ 	const bool atlas_upload_complete = augs::has_completed(current_frame, general_atlas_submitted_when);
+@@ -155,7 +176,7 @@ void viewables_streaming::load_all(const viewables_load_input in) {
+ 		{
+ 			auto scope = measure_scope(performance.detecting_changed_viewables);
+ 
+-			{
++			if (comparer_les_definitions) {
+ 				/* Check for unloaded and changed resources */
+ 				for_each_id_and_object(now_defs, [&](const auto key, const auto& old_def) {
+ 					if (const auto new_def = mapped_or_nullptr(new_defs, key)) {
+@@ -178,7 +199,7 @@ void viewables_streaming::load_all(const viewables_load_input in) {
  				});
  			}
  
 -			if (gui_fonts != now_loaded_gui_font_defs) {
-+			/* Game2Earn : comparer cinq chemins de polices à chaque image coûte ; elles ne changent pas en jeu. */
-+			static unsigned image_des_polices = 0;
-+
-+			if ((!g2e::actif() || image_des_polices++ % 64 == 0) && gui_fonts != now_loaded_gui_font_defs) {
++			if (comparer_les_definitions && gui_fonts != now_loaded_gui_font_defs) {
  				new_atlas_required = true;
  			}
  
+@@ -287,7 +308,7 @@ void viewables_streaming::load_all(const viewables_load_input in) {
+ 
+ 	/* Sounds pass */
+ 
+-	if (!future_loaded_buffers.valid()) {
++	if (comparer_les_definitions && !future_loaded_buffers.valid()) {
+ 		auto total = measure_scope(performance.launching_sounds_reload);
+ 
+ 		auto make_sound_loading_input = [&](const sound_definition& def) {
 diff --git a/src/work.cpp b/src/work.cpp
-index a48a5ce..fdc36ec 100644
+index a48a5ce..86c9450 100644
 --- a/src/work.cpp
 +++ b/src/work.cpp
 @@ -82,6 +82,9 @@
@@ -1413,7 +1701,7 @@ index a48a5ce..fdc36ec 100644
  */
  extern "C" EMSCRIPTEN_KEEPALIVE int g2e_commandes() {
  	const auto& g = g2e::commandes();
-@@ -350,9 +354,56 @@ extern "C" EMSCRIPTEN_KEEPALIVE int g2e_commandes() {
+@@ -350,9 +354,61 @@ extern "C" EMSCRIPTEN_KEEPALIVE int g2e_commandes() {
  		| (g.grenades << 8)
  		| (g.couteaux ? 4096 : 0)
  		| (g.armes >= 2 ? 8192 : 0)
@@ -1462,6 +1750,11 @@ index a48a5ce..fdc36ec 100644
 +	g2e::boutique().demande = article;
 +}
 +
++/* Game2Earn : le calcul peine, on allège (voir g2e::allegement). */
++extern "C" EMSCRIPTEN_KEEPALIVE void g2e_alleger(const int niveau) {
++	g2e::allegement() = std::clamp(niveau, 0, 2);
++}
++
 +/* Game2Earn : l'état du match en JSON (vide : pas de match). La page le lit deux fois par seconde. */
 +extern "C" EMSCRIPTEN_KEEPALIVE const char* g2e_etat_match() {
 +	return g2e::etat_match().c_str();
@@ -1470,7 +1763,7 @@ index a48a5ce..fdc36ec 100644
  bool platform_disables_chat() {
  	return web_cg_disable_chat();
  }
-@@ -3456,6 +3507,13 @@ work_result work(
+@@ -3456,6 +3512,13 @@ work_result work(
  		settings_gui.current_account_id = current_account_id();
  		settings_gui.identity_error = identity->last_error;
  
@@ -1484,7 +1777,29 @@ index a48a5ce..fdc36ec 100644
  		apply_account_profile();
  
  		if (settings_gui.avatar_changed) {
-@@ -4206,6 +4264,7 @@ work_result work(
+@@ -3731,15 +3794,19 @@ work_result work(
+ 		}
+ 
+ #if WEB_LOWEND
+-		auto in_fonts = config.gui_fonts;
++		/* Game2Earn : copier les polices (leurs chemins) à chaque image coûte ; seul le tutoriel les change. */
++		std::optional<remove_cref<decltype(config.gui_fonts)>> tutorial_fonts;
+ 
+ 		if (is_during_tutorial()) {
+ 			/*
+ 				Bring back the default because it looked good
+ 				for context tips.
+ 			*/
+-			in_fonts.larger_gui.size_in_pixels = 32.0f;
++			tutorial_fonts = config.gui_fonts;
++			tutorial_fonts->larger_gui.size_in_pixels = 32.0f;
+ 		}
++
++		const auto& in_fonts = tutorial_fonts.has_value() ? *tutorial_fonts : config.gui_fonts;
+ #else
+ 		const auto& in_fonts = config.gui_fonts;
+ #endif
+@@ -4206,6 +4273,7 @@ work_result work(
  		LOG("Launched mode: %x", augs::enum_to_string(mode));
  
  		if (g2e::actif()) {
@@ -1492,7 +1807,7 @@ index a48a5ce..fdc36ec 100644
  			LOG("Game2Earn: contexte %x, langue %x, %x traductions.", g2e::etat().contexte, g2e::etat().langue, g2e::etat().traductions.size());
  		}
  
-@@ -4835,6 +4894,20 @@ work_result work(
+@@ -4835,6 +4903,20 @@ work_result work(
  		});
  	};
  
@@ -1513,7 +1828,7 @@ index a48a5ce..fdc36ec 100644
  	WEBSTATIC auto create_game_gui_deps = [&](const config_json_table& viewing_config) {
  		return game_gui_context_dependencies {
  			get_viewable_defs().image_definitions,
-@@ -5591,7 +5664,10 @@ work_result work(
+@@ -5591,7 +5673,10 @@ work_result work(
  #endif
  				if (ingame_menu.show) {
  					on_specific_setup([&](server_setup& server) {
@@ -1525,7 +1840,7 @@ index a48a5ce..fdc36ec 100644
  
  						if (!server.is_running()) {
  							ingame_menu.show = false;
-@@ -6522,6 +6598,10 @@ work_result work(
+@@ -6522,6 +6607,10 @@ work_result work(
  	) {
  		const config_json_table& viewing_config = result.viewing_config;
  
@@ -1536,7 +1851,7 @@ index a48a5ce..fdc36ec 100644
  		setup.control(result.motions);
  		setup.control(result.intents);
  
-@@ -7095,6 +7175,10 @@ work_result work(
+@@ -7095,6 +7184,10 @@ work_result work(
  
  				g2e::en_jeu() = in_direct_gameplay;
  
@@ -1547,7 +1862,7 @@ index a48a5ce..fdc36ec 100644
  				/*
  					Top-level events, higher than IMGUI.
  				*/
-@@ -8658,7 +8742,16 @@ work_result work(
+@@ -8658,7 +8751,16 @@ work_result work(
  				last_gui_fonts_ratio = new_ratio;
  			}
  

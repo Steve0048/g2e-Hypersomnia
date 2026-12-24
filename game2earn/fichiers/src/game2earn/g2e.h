@@ -310,6 +310,16 @@ namespace g2e {
 		return etat().actif ? std::clamp(etat().haut, 0, 400) : 0;
 	}
 
+	/*
+		L'appareil peine à calculer : la page (g2e-tactile.js) demande d'alléger, de 0 (tout) à 2. À partir de 1, sans les
+		poussières qui flottent, avec moins de sons à la fois et un champ de vision recalculé une image sur deux ; à 2, les
+		éclairs des tirs ne projettent plus d'ombres. Rien de tout cela ne change ce que le joueur peut voir ou toucher.
+	*/
+	inline int& allegement() {
+		static int niveau = 0;
+		return niveau;
+	}
+
 	inline std::string tr(const std::string& texte) {
 		if (const auto t = trouver(texte)) {
 			return *t;
