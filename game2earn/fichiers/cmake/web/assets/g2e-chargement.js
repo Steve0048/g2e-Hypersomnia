@@ -8,6 +8,7 @@
 // Chemin du son (sans « / » au début) -> tampon décodé. Le moteur les prend dans sound_buffer.cpp (g2e_prendre_son) ;
 // ceux qui manquent (format inconnu du navigateur, comme l'Ogg des anciens iPhone), il les décode lui-même.
 var g2e_sons_decodes = new Map();
+var G2E_AIRS = /\/(arabesque|humoresque|warmup_theme)\.ogg$/;
 var g2e_sons = { attente: Promise.resolve(), illisibles: false, vus: new Set() };
 
 function g2e_trouver_sons(dossier, sauf) {
@@ -31,6 +32,12 @@ function g2e_decoder_sons(chemins) {
   try { contexte = new Contexte(2, 1, 44100); } catch (_) { return Promise.resolve(); }
   var suite = chemins.filter(function (c) { return !g2e_sons.vus.has(c); });
   suite.forEach(function (c) { g2e_sons.vus.add(c); });
+  // Les airs du jeu sont joués par la page (g2e-musique.js) : le moteur en reçoit un silence, qui ne coûte rien.
+  suite = suite.filter(function (c) {
+    if (!G2E_AIRS.test(c)) return true;
+    g2e_sons_decodes.set(c.slice(1), contexte.createBuffer(1, 44100, 44100));
+    return false;
+  });
   var suivant = function () {
     var chemin = suite.shift();
     if (!chemin || g2e_sons.illisibles) return Promise.resolve();
@@ -40,12 +47,13 @@ function g2e_decoder_sons(chemins) {
     return new Promise(function (ok) {
       var p = contexte.decodeAudioData(octets.slice().buffer, function (son) {
         g2e_sons_decodes.set(chemin.slice(1), son);
+        g2e_sons.lus = true;
         ok(true);
       }, function () { ok(false); });
       if (p && p.catch) p.catch(function () { ok(false); });
     }).then(function (lu) {
       // Le premier est refusé : ce navigateur ne lit pas ce format, inutile d'insister.
-      if (!lu && !g2e_sons_decodes.size) g2e_sons.illisibles = true;
+      if (!lu && !g2e_sons.lus) g2e_sons.illisibles = true;
       return suivant();
     });
   };

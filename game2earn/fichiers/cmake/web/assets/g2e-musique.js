@@ -2,12 +2,13 @@
 //
 // Hypersomnia ne joue son thème que dans son menu, que personne ne voit dans la plateforme : une partie se jouait donc
 // sans musique. La page le joue elle-même, présent au choix et au chargement, plus discret pendant les achats et les
-// bilans, en retrait pendant l'action pour laisser entendre les pas et les tirs. L'échauffement a déjà son air à lui.
+// bilans, en retrait pendant l'action pour laisser entendre les pas et les tirs. À l'échauffement, le moteur lançait le même
+// thème, presque inaudible et hors du réglage « Musique » : il ne reçoit plus qu'un silence (g2e-chargement.js).
 //
 // Le fichier est lu au fil de l'eau par le navigateur, hors du fil de la page : ni la mémoire d'un morceau décodé, ni un
 // arrêt pendant que le moteur démarre. Il est gardé en entier d'abord : Safari exige sinon un serveur qui sait le découper.
 
-var G2E_VOLUMES_MUSIQUE = { attente: 0.5, pause: 0.32, action: 0.13, silence: 0 };
+var G2E_VOLUMES_MUSIQUE = { attente: 0.5, pause: 0.32, action: 0.13 };
 
 var g2e_musique = { ctx: null, gain: null, el: null, son: true, voulue: true, moment: "attente", demandee: false };
 
@@ -71,5 +72,5 @@ function g2e_musique_moment(moment) {
 // L'état du match, relevé par la barre (g2e-barre.js).
 function g2e_musique_match(e) {
   if (g2e_chargement.el) return;
-  g2e_musique_moment(e.echauffement ? "silence" : e.gele || e.bilan ? "pause" : "action");
+  g2e_musique_moment(e.echauffement || e.gele || e.bilan ? "pause" : "action");
 }

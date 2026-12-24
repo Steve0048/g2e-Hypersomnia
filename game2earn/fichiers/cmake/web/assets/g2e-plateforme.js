@@ -280,14 +280,22 @@ function g2e_alleger_son() {
   // fil du son recalculait sans arrêt. Il n'avançait plus qu'au quart de sa vitesse sur un ordinateur, et un téléphone
   // restait muet. Seules les sources qui jouent sont branchées.
   var brancher = function (src) {
+    if (src.g2eBranche) return;
+    src.g2eBranche = true;
     (src.panner || src.gain).connect(src.context.gain);
   };
+  // Débrancher deux fois fait lever une erreur au navigateur, et chaque erreur coûte cher : on retient l'état.
   var debrancher = function (src) {
-    try { (src.panner || src.gain).disconnect(src.context.gain); } catch (e) { /* déjà débranchée */ }
+    if (src.g2eBranche === false) return;
+    src.g2eBranche = false;
+    (src.panner || src.gain).disconnect(src.context.gain);
   };
   var relier = AL.initSourcePanner;
   AL.initSourcePanner = function (src) {
+    var avant = src.panner;
     relier(src);
+    // OpenAL vient de brancher un autre bout.
+    if (src.panner !== avant) src.g2eBranche = true;
     if (src.state !== EN_LECTURE) debrancher(src);
   };
 
