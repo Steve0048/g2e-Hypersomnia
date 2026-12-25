@@ -304,7 +304,11 @@ function g2e_barre_montrer() {
   var temps = r.querySelector(".score i");
   var petit = "";
   var grand = "";
-  if (e.echauffement) { grand = e.avant ? g2e_minutes(e.avant) : g2e_dit("Prêt", "Ready"); petit = g2e_dit("échauffement", "warmup"); }
+  var partie = g2e_etat.partie;
+  if (e.echauffement && partie && e.joueurs.length < partie.joueurs) { grand = e.joueurs.length + "/" + partie.joueurs; petit = g2e_dit("joueurs", "players"); }
+  else if (e.echauffement) { grand = e.avant ? g2e_minutes(e.avant) : g2e_dit("Prêt", "Ready"); petit = g2e_dit("échauffement", "warmup"); }
+  // La dernière minute d'un match chacun pour soi : le temps, au bout duquel le meilleur score gagne.
+  else if (e.but && partie && e.reste <= 60) { grand = g2e_minutes(e.reste); petit = g2e_dit("reste", "left"); }
   else if (e.but) { grand = e.but; petit = g2e_dit("pour gagner", "to win"); }
   else if (e.bombe) { grand = g2e_minutes(e.bombe); petit = g2e_dit("bombe", "bomb"); }
   else if (e.gele) { grand = g2e_minutes(e.gele); petit = g2e_dit("achats", "buy"); }

@@ -1,0 +1,53 @@
+diff --git a/src/application/setups/client/client_setup.cpp b/src/application/setups/client/client_setup.cpp
+index eb24d05..f16172f 100644
+--- a/src/application/setups/client/client_setup.cpp
++++ b/src/application/setups/client/client_setup.cpp
+@@ -1736,6 +1736,32 @@ void client_setup::send_packets() {
+ void client_setup::perform_chat_input_bar() {
+ 	auto& chat = client_gui.chat;
+ 
++	/*
++		Game2Earn : un match chacun pour soi (course aux armes, match à mort). Le joueur entre dans la partie sans choisir de
++		camp, et se dit prêt quand la page voit tout le monde arrivé (g2e_pret) : la partie part alors aussitôt.
++	*/
++
++	if (g2e::defi() && g2e::etat().seul && is_gameplay_on()) {
++		static double demande_le = -100.0;
++		const double maintenant = get_current_time();
++
++		arena_gui.choose_team.show = false;
++
++		if (maintenant - demande_le > 1.0) {
++			const auto& referential_arena = get_arena_handle(client_arena_type::REFERENTIAL);
++
++			if (::is_spectator(referential_arena, get_local_player_id())) {
++				demande_le = maintenant;
++				control(mode_player_entropy(mode_commands::team_choice(faction_type::DEFAULT)));
++			}
++			else if (g2e::pret_demande()) {
++				demande_le = maintenant;
++				g2e::pret_demande() = false;
++				control(mode_player_entropy(mode_commands::special_mode_request::READY_FOR_RANKED));
++			}
++		}
++	}
++
+ 	/*
+ 		Disabled by the platform (CrazyGames' disableChat) while the bar was open.
+ 	*/
+diff --git a/src/work.cpp b/src/work.cpp
+index ace1797..c5fc369 100644
+--- a/src/work.cpp
++++ b/src/work.cpp
+@@ -435,6 +435,11 @@ extern "C" EMSCRIPTEN_KEEPALIVE const char* g2e_etat_match() {
+ 	return g2e::etat_match().c_str();
+ }
+ 
++/* Game2Earn : tout le monde est là, le joueur se dit prêt (match chacun pour soi, client_setup.cpp). */
++extern "C" EMSCRIPTEN_KEEPALIVE void g2e_pret() {
++	g2e::pret_demande() = true;
++}
++
+ bool platform_disables_chat() {
+ 	return web_cg_disable_chat();
+ }

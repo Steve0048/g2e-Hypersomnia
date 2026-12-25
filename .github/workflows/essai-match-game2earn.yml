@@ -9,7 +9,7 @@ on:
   push:
     # Sur une branche essai/, le serveur est construit sur place : une nouvelle image s'essaie avant d'être publiée.
     branches: [game2earn, "essai/**"]
-    paths: [game2earn/essai-match.mjs, game2earn/serveur/**, .github/workflows/essai-match-game2earn.yml]
+    paths: [game2earn/essai-match.mjs, game2earn/banc.mjs, game2earn/serveur/**, .github/workflows/essai-match-game2earn.yml]
   workflow_dispatch:
     inputs:
       client:

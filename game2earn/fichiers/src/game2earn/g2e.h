@@ -48,6 +48,7 @@ namespace g2e {
 		int bots_par_camp = 0;
 		bool barre = false;
 		bool doigt = false;
+		bool seul = false;
 		int haut = 0;
 		table_type traductions;
 	};
@@ -134,6 +135,7 @@ namespace g2e {
 			else if (cle == "camp") e.camp = valeur;
 			else if (cle == "barre") e.barre = valeur == "1";
 			else if (cle == "doigt") e.doigt = valeur == "1";
+			else if (cle == "seul") e.seul = valeur == "1";
 			else if (cle == "haut") e.haut = std::atoi(valeur.c_str());
 		}
 
@@ -247,6 +249,12 @@ namespace g2e {
 	inline visee_type& visee() {
 		static visee_type v;
 		return v;
+	}
+
+	/* Un match chacun pour soi : la page voit tout le monde arrivé, le joueur se dit prêt au prochain pas (client_setup.cpp). */
+	inline bool& pret_demande() {
+		static bool demande = false;
+		return demande;
 	}
 
 	/* L'état du match en JSON (scores, temps, joueurs), écrit par view/mode_gui/arena/arena_mode_gui.cpp pour la page. */

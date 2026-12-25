@@ -1,0 +1,74 @@
+# Un match chacun pour soi (course aux armes, match à mort) de bout en bout, sur la machine de GitHub : l'image du serveur
+# construite sur place, une fausse salle de Game2Earn, et deux joueurs dans Chrome avec notre client web. D'abord un match où
+# personne n'entre, puis un vrai. Sur une branche essai/, le client est celui que cette branche vient de compiler.
+name: Essai d'un match chacun pour soi
+
+on:
+  push:
+    branches: [game2earn, "essai/**"]
+    paths: [game2earn/essai-seul.mjs, game2earn/serveur/**, .github/workflows/essai-seul-game2earn.yml]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  essai:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Image du serveur
+        run: |
+          docker build -t g2e-serveur-essai game2earn/serveur
+          docker images g2e-serveur-essai
+
+      - name: La salle, et un match où personne n'entre
+        run: |
+          cd game2earn
+          node essai-seul.mjs preparer
+          nohup node essai-seul.mjs salle > salle.log 2>&1 &
+          docker run -d --name vide --network host --env-file seul.env g2e-serveur-essai
+          node essai-seul.mjs vide || { docker logs vide 2>&1 | tail -n 150; exit 1; }
+          echo "--- La liste du serveur maître"; curl -fsS http://127.0.0.1:8420/server_list_json | head -c 3000; echo
+          docker logs vide 2>&1 | grep -iE "Game2Earn|arena|ranked|error|gun_game" | head -n 60
+          docker rm -f vide
+          rm -f seul.jsonl
+
+      - name: Client web
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p client
+          if [ "$GITHUB_REF_NAME" = game2earn ]; then
+            gh release download --repo "$GITHUB_REPOSITORY" -p client-web.tar.gz -O client-web.tar.gz && tar -xzf client-web.tar.gz -C client
+          else
+            RUN=$(gh run list --repo "$GITHUB_REPOSITORY" --workflow web-game2earn.yml --branch "$GITHUB_REF_NAME" --status success --limit 1 --json databaseId --jq '.[0].databaseId // empty')
+            if [ -n "$RUN" ]; then gh run download "$RUN" --repo "$GITHUB_REPOSITORY" -n client-web-game2earn -D client; fi
+          fi
+          ls client
+
+      - name: Deux joueurs
+        run: |
+          if [ ! -f client/Hypersomnia.html ]; then echo "::warning::Pas encore de client compilé pour cette branche : le match n'est pas joué."; exit 0; fi
+          cd game2earn
+          docker run -d --name match --network host --env-file seul.env g2e-serveur-essai
+          npm install --no-audit --no-fund puppeteer-core@23.11.1
+          for i in $(seq 1 60); do curl -fsS http://127.0.0.1:8420/server_list_json 2>/dev/null | grep -q server_version && break; sleep 2; done
+          node essai-seul.mjs "$GITHUB_WORKSPACE/client" ws://127.0.0.1:8000
+
+      - name: Journaux
+        if: always()
+        run: |
+          cat game2earn/salle.log || true
+          docker logs match 2>&1 | tail -n 200 || true
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: essai-seul
+          path: game2earn/essai-seul*.png
+          if-no-files-found: ignore
+          retention-days: 14

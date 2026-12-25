@@ -7,7 +7,7 @@ on:
   push:
     branches: [game2earn, "essai/**"]
     # L'image serveur et l'essai d'un match ont leurs propres recettes : pas de nouvelle compilation du client.
-    paths-ignore: [game2earn/serveur/**, game2earn/essai-match.mjs, .github/workflows/serveur-game2earn.yml, .github/workflows/essai-match-game2earn.yml]
+    paths-ignore: [game2earn/serveur/**, game2earn/essai-match.mjs, game2earn/essai-seul.mjs, game2earn/banc.mjs, .github/workflows/essai-seul-game2earn.yml, .github/workflows/serveur-game2earn.yml, .github/workflows/essai-match-game2earn.yml]
   workflow_dispatch:
 
 env:

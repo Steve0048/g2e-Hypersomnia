@@ -138,8 +138,9 @@ function g2e_chargement_style() {
   document.head.appendChild(s);
 }
 
-// genre : bots (avec le mode, la carte et le nombre d'adversaires), apprendre ou defi.
-function g2e_chargement_montrer(genre, bots) {
+// genre : bots (avec le mode, la carte et le nombre d'adversaires), apprendre ou defi (partie : le mode et la carte d'un match
+// chacun pour soi).
+function g2e_chargement_montrer(genre, bots, partie) {
   if (g2e_chargement.el) return;
   g2e_chargement_style();
   g2e_attente("");
@@ -152,8 +153,9 @@ function g2e_chargement_montrer(genre, bots) {
     : seul ? g2e_dit("Tu joues contre Herno", "You're playing Herno")
     : g2e_dit("Herno a envoyé son clone et sa bande", "Herno sent his clone and his crew");
   var cartes = { fy_minilab: "Minilab", de_silo: "Silo", de_cyberaqua: "Cyberaqua" };
-  var sur = genre === "apprendre" ? g2e_dit("Tutoriel", "Tutorial") : genre === "defi" ? g2e_dit("Défi", "Challenge") : g2e_dit("Entraînement", "Training") + ", " + cartes[bots.carte] + ", " +
-    (bots.mode === "course" ? g2e_dit("course aux armes", "arms race") : bots.mode === "mort" ? g2e_dit("match à mort", "deathmatch") : bots.taille + g2e_dit(" contre ", " vs ") + bots.taille);
+  var nomMode = function (mode) { return mode === "course" ? g2e_dit("course aux armes", "arms race") : g2e_dit("match à mort", "deathmatch"); };
+  var sur = genre === "apprendre" ? g2e_dit("Tutoriel", "Tutorial") : genre === "defi" ? (partie ? cartes[partie.carte] + ", " + nomMode(partie.mode) : g2e_dit("Défi", "Challenge")) : g2e_dit("Entraînement", "Training") + ", " + cartes[bots.carte] + ", " +
+    (libre ? nomMode(bots.mode) : bots.taille + g2e_dit(" contre ", " vs ") + bots.taille);
 
   var el = document.createElement("div");
   el.id = "g2e-chargement";
@@ -163,7 +165,7 @@ function g2e_chargement_montrer(genre, bots) {
   el.innerHTML = '<div class="decor"></div><div class="voile"></div><div class="halo"></div><div class="orbite"><i></i><i></i></div><img class="perso" alt="" draggable="false">' +
     '<div class="texte"><div class="sur"></div><h1></h1><div class="duel" hidden></div></div><div class="bas"><div class="conseils"></div><div class="barre"><i></i></div></div>';
   var q = function (s) { return el.querySelector(s); };
-  q(".decor").style.backgroundImage = "url(assets/g2e-cartes/" + (bots ? bots.carte : "fy_minilab") + ".jpg)";
+  q(".decor").style.backgroundImage = "url(assets/g2e-cartes/" + (bots ? bots.carte : partie ? partie.carte : "fy_minilab") + ".jpg)";
   q(".perso").src = "assets/g2e-herno/" + (genre === "apprendre" ? "salue" : genre === "bots" && !seul ? "clone" : "herno") + ".webp";
   q(".sur").textContent = sur;
   q("h1").textContent = titre;
@@ -190,10 +192,12 @@ function g2e_chargement_montrer(genre, bots) {
   g2e_chargement.genre = genre;
 
   // Les conseils se relaient, 4 s chacun : des animations d'opacité, qui continuent quand la page est occupée.
-  var conseils = G2E_CONSEILS[libre ? bots.mode : genre] || [];
+  var conseils = G2E_CONSEILS[libre ? bots.mode : partie ? partie.mode : genre] || [];
+  // Entre joueurs, pas de conseil sur Herno.
+  if (partie) conseils = conseils.filter(function (c) { return !/Herno/.test(c[0]); });
   conseils.forEach(function (c) {
     var p = document.createElement("p");
-    p.textContent = g2e_dit(c[0], c[1]).replace("{but}", bots ? bots.but : "");
+    p.textContent = g2e_dit(c[0], c[1]).replace("{but}", bots ? bots.but : partie ? partie.but : "");
     q(".conseils").appendChild(p);
   });
   var prevue = 9000;

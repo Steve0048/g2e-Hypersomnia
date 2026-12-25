@@ -156,13 +156,13 @@ function g2e_fusionner(dans, de) {
   });
 }
 
-// Les règles des modes chacun pour soi, écrites dans la description de la carte avant qu'elle soit lue.
+// Les règles des modes chacun pour soi, écrites dans la description de la carte avant qu'elle soit lue. Dans un défi, elles
+// viennent de Game2Earn (partie.regles) : le serveur du match écrit les mêmes, à l'identique, sinon il refuserait la carte.
 //   Course aux armes : les armes du jeu, dans l'ordre, puis le couteau (G2E_COURSE, g2e-entrainement.js).
 //   Match à mort : la même arme pour tous, du début à la fin ; chaque élimination compte un point, le premier au but gagne.
-function g2e_preparer_carte(bots) {
+function g2e_preparer_carte(bots, partie) {
+  if (partie) return g2e_ecrire_carte(partie.carte, JSON.parse(partie.regles));
   if (!g2e_mode_seul(bots)) return;
-  var chemin = "/content/arenas/" + bots.carte + "/" + bots.carte + ".json";
-  var carte = JSON.parse(FS.readFile(chemin, { encoding: "utf8" }));
   var mode = { free_for_all: true, warmup_time: 5, respawn_after_ms: 1500 };
   if (bots.mode === "mort") {
     mode.progression = [];
@@ -172,6 +172,12 @@ function g2e_preparer_carte(bots) {
   } else {
     mode.progression = G2E_COURSE;
   }
+  g2e_ecrire_carte(bots.carte, mode);
+}
+
+function g2e_ecrire_carte(nom, mode) {
+  var chemin = "/content/arenas/" + nom + "/" + nom + ".json";
+  var carte = JSON.parse(FS.readFile(chemin, { encoding: "utf8" }));
   carte.game_modes.gun_game = mode;
   FS.writeFile(chemin, JSON.stringify(carte));
 }
@@ -194,6 +200,7 @@ function g2e_ecrire_session(session, table) {
     // Au doigt : les jauges sont dans la page, sous la mini-carte ; à la souris, les boutons du menu sont en haut à droite.
     var doigt = typeof g2e_ecran_tactile === "function" && g2e_ecran_tactile();
     if (doigt) lignes.push("doigt=1");
+    if (session.partie) lignes.push("seul=1");
     lignes.push("haut=" + Math.round((doigt ? 46 : 58) * g2e_finesse()));
     if (session.motDePasse) lignes.push("mot_de_passe=" + g2e_ligne(session.motDePasse));
     g2e_ecrire("/g2e/session.txt", lignes.join("\n") + "\n");
@@ -373,7 +380,7 @@ function g2e_lancer(argument) {
   if (g2e_etat.lance) return;
   g2e_etat.lance = true;
   g2e_message("");
-  g2e_chargement_montrer(g2e_etat.contexte === "defi" ? "defi" : g2e_etat.bots ? "bots" : "apprendre", g2e_etat.bots);
+  g2e_chargement_montrer(g2e_etat.contexte === "defi" ? "defi" : g2e_etat.bots ? "bots" : "apprendre", g2e_etat.bots, g2e_etat.partie);
   // Le moteur bloque la page plusieurs secondes : l'écran de chargement doit être affiché, et les sons prêts, avant.
   Promise.all([g2e_chargement_pret(), g2e_attendre_sons(g2e_etat.bots && g2e_etat.bots.carte)]).then(function () { g2e_lancer_moteur(argument); });
 }
@@ -407,11 +414,14 @@ function g2e_demarrer_dans_la_plateforme(langue, session, argument) {
   session.langue = langue;
   g2e_etat.contexte = session.contexte;
   g2e_etat.bots = session.bots || null;
+  // Course aux armes ou match à mort dans un défi : { mode, carte, regles, but, joueurs, attente }.
+  g2e_etat.partie = session.partie || null;
+  if (g2e_etat.partie) g2e_etat.partie.sansAttendre = Date.now() + 1000 * g2e_etat.partie.attente;
   if (g2e_etat.module) g2e_etat.module.cg_disable_chat = true;
   g2e_table(langue).then(function (table) {
     g2e_etat.traductions = table;
     g2e_ecrire_config(session);
-    g2e_preparer_carte(session.bots);
+    g2e_preparer_carte(session.bots, session.partie);
     g2e_ecrire_cle(session.cle);
     g2e_ecrire_session(session, table);
     g2e_lancer(argument);
@@ -452,7 +462,7 @@ function g2e_au_depart(donnees) {
         if (a.etat === "pret") {
           var adresse = String(a.lien || "").split("/game/")[1];
           if (!adresse) return g2e_indisponible();
-          var session = { contexte: "defi", pseudo: a.pseudo, motDePasse: a.motDePasse, listeServeurs: listeServeurs, signalisation: a.signalisation, cle: a.cle };
+          var session = { contexte: "defi", pseudo: a.pseudo, motDePasse: a.motDePasse, listeServeurs: listeServeurs, signalisation: a.signalisation, cle: a.cle, partie: a.partie };
           return g2e_demarrer_dans_la_plateforme(langue, session, "/game/" + adresse);
         }
         g2e_indisponible(a.message);
@@ -481,8 +491,20 @@ function g2e_entrainement(langue, session) {
   });
 }
 
+// Un match chacun pour soi commence quand tous ses joueurs se disent prêts : la page le fait pour le joueur dès qu'elle voit
+// tout le monde. Après le temps d'attente, on joue avec ceux qui sont là.
+function g2e_se_dire_pret(etat) {
+  var p = g2e_etat.partie;
+  if (!p || !etat.echauffement || !etat.joueurs.some(function (j) { return j.moi; })) return;
+  var complet = etat.joueurs.length >= p.joueurs || (Date.now() > p.sansAttendre && etat.joueurs.length > 1);
+  if (!complet || Date.now() - (p.pretLe || 0) < 3000) return;
+  p.pretLe = Date.now();
+  if (g2e_etat.module && g2e_etat.module._g2e_pret) g2e_etat.module._g2e_pret();
+}
+
 // L'état du match, relevé par la barre (g2e-barre.js) : contre les bots, la fin du match termine l'entraînement.
 function g2e_suivre_match(etat) {
+  g2e_se_dire_pret(etat);
   if (!g2e_etat.bots || g2e_etat.finie) return;
   var moi = etat.joueurs.filter(function (j) { return j.moi; })[0];
   var eux = etat.joueurs.filter(function (j) { return moi && j.camp !== moi.camp; })[0];
