@@ -124,12 +124,16 @@ function g2e_ecrire_config(session) {
     if (session.bots) {
       // La partie contre les bots se joue sur l'appareil, sans rien annoncer ni recevoir du réseau.
       config.server_start = { slots: 1 };
+      // Course aux armes et match à mort : chacun pour soi, avec les règles « gun_game » du moteur (g2e_preparer_carte).
+      var seul = g2e_mode_seul(session.bots);
       config.server = {
         map: session.bots.carte,
+        game_mode: seul ? "gun_game" : "",
         bots: true,
-        bot_quota: [session.bots.taille * 2],
+        // Deux nombres : les bots de mon camp, puis ceux d'en face. Chacun pour soi, ils sont tous en face.
+        bot_quota: seul ? [0, session.bots.bots] : [session.bots.bots],
         bot_difficulty: session.bots.niveau,
-        max_team_score: session.bots.manches,
+        max_team_score: seul ? 0 : session.bots.but,
         // Un joueur qui ouvre le menu ou pose son téléphone retrouve sa place, au lieu de finir spectateur.
         move_to_spectators_if_afk_for_secs: 7200,
         allow_webrtc_clients: false,
@@ -152,6 +156,26 @@ function g2e_fusionner(dans, de) {
   });
 }
 
+// Les règles des modes chacun pour soi, écrites dans la description de la carte avant qu'elle soit lue.
+//   Course aux armes : les armes du jeu, dans l'ordre, puis le couteau (G2E_COURSE, g2e-entrainement.js).
+//   Match à mort : la même arme pour tous, du début à la fin ; chaque élimination compte un point, le premier au but gagne.
+function g2e_preparer_carte(bots) {
+  if (!g2e_mode_seul(bots)) return;
+  var chemin = "/content/arenas/" + bots.carte + "/" + bots.carte + ".json";
+  var carte = JSON.parse(FS.readFile(chemin, { encoding: "utf8" }));
+  var mode = { free_for_all: true, warmup_time: 5, respawn_after_ms: 1500 };
+  if (bots.mode === "mort") {
+    mode.progression = [];
+    while (mode.progression.length < bots.but - 1) mode.progression.push(bots.arme);
+    var finale = { firearm: bots.arme, melee: "electric_rapier", backpack: true, extra_ammo_pieces: 6, haste_time: 1.5 };
+    mode.final_equipment = { metropolis: finale, resistance: finale };
+  } else {
+    mode.progression = G2E_COURSE;
+  }
+  carte.game_modes.gun_game = mode;
+  FS.writeFile(chemin, JSON.stringify(carte));
+}
+
 // La clé de compte de la place du joueur (créée par Game2Earn, remise à lui seul) : le serveur du match n'admet à sa
 // place que ce compte - personne d'autre ne peut la prendre, même avec son pseudo et le mot de passe.
 function g2e_ecrire_cle(cle) {
@@ -166,7 +190,7 @@ function g2e_ecrire_cle(cle) {
 function g2e_ecrire_session(session, table) {
   try {
     var lignes = ["actif=1", "contexte=" + (session.contexte || ""), "langue=" + session.langue, "barre=1"];
-    if (session.bots) lignes.push("camp=metropolis", "bots=" + session.bots.taille);
+    if (session.bots) lignes.push("camp=metropolis", "bots=" + (g2e_mode_seul(session.bots) ? session.bots.bots : session.bots.taille));
     // Au doigt : les jauges sont dans la page, sous la mini-carte ; à la souris, les boutons du menu sont en haut à droite.
     var doigt = typeof g2e_ecran_tactile === "function" && g2e_ecran_tactile();
     if (doigt) lignes.push("doigt=1");
@@ -387,6 +411,7 @@ function g2e_demarrer_dans_la_plateforme(langue, session, argument) {
   g2e_table(langue).then(function (table) {
     g2e_etat.traductions = table;
     g2e_ecrire_config(session);
+    g2e_preparer_carte(session.bots);
     g2e_ecrire_cle(session.cle);
     g2e_ecrire_session(session, table);
     g2e_lancer(argument);
@@ -463,7 +488,7 @@ function g2e_suivre_match(etat) {
   var eux = etat.joueurs.filter(function (j) { return moi && j.camp !== moi.camp; })[0];
   if (!moi || !eux) return;
   var haut = Math.max(moi.score, eux.score);
-  if (haut < g2e_etat.bots.manches) return;
+  if (haut < g2e_etat.bots.but) return;
   g2e_etat.finie = true;
   g2e_adapter_bots(moi.score > eux.score);
   setTimeout(function () {

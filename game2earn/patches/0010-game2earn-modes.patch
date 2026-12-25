@@ -1,0 +1,25 @@
+diff --git a/src/view/mode_gui/arena/arena_mode_gui.cpp b/src/view/mode_gui/arena/arena_mode_gui.cpp
+index 62c7697..33fe1d9 100644
+--- a/src/view/mode_gui/arena/arena_mode_gui.cpp
++++ b/src/view/mode_gui/arena/arena_mode_gui.cpp
+@@ -1830,6 +1830,12 @@ void arena_gui_state::draw_mode_gui(
+ 				e += ",\"manche\":" + std::to_string(typed_mode.get_current_round_number());
+ 				e += ",\"economie\":";
+ 				e += mode_input.rules.has_economy() ? "true" : "false";
++
++				/* Course aux armes et match à mort : les points à atteindre (le niveau de chacun est dans « niveau »). */
++				if (const auto* const course = std::get_if<gun_game_rules>(std::addressof(mode_input.rules.subrules))) {
++					e += ",\"but\":" + std::to_string(static_cast<int>(course->get_final_level()) + 1);
++				}
++
+ 				e += ",\"joueurs\":[";
+ 
+ 				bool premier = true;
+@@ -1858,6 +1864,7 @@ void arena_gui_state::draw_mode_gui(
+ 					e += ",\"score\":" + std::to_string(typed_mode.get_faction_score(p.get_faction()));
+ 					e += ",\"eliminations\":" + std::to_string(p.stats.knockouts);
+ 					e += ",\"morts\":" + std::to_string(p.stats.deaths);
++					e += ",\"niveau\":" + std::to_string(static_cast<int>(p.stats.gun_game_level));
+ 					e += ",\"argent\":" + std::to_string(static_cast<int>(p.stats.money)) + "}";
+ 				}
+ 

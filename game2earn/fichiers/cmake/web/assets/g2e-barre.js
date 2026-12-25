@@ -47,6 +47,7 @@ function g2e_barre_style() {
     "#g2e-barre .niveau:empty{display:none}",
     "#g2e-barre .nom{max-width:92px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:12px;font-weight:700;text-shadow:0 1px 2px #000,0 0 6px rgba(0,0,0,.8)}",
     "#g2e-barre.equipe .nom{display:none}",
+    "#g2e-barre.seul .camp.eux{flex-direction:row}",
     "#g2e-barre .score{display:grid;grid-template-columns:30px 58px 30px;align-items:center;height:36px;margin-top:2px;padding:0 6px;border-radius:12px;background:linear-gradient(180deg,rgba(34,46,74,.92),rgba(12,18,34,.94));border:1px solid rgba(170,196,245,.24);box-shadow:0 2px 6px rgba(0,0,0,.45);text-align:center;font-variant-numeric:tabular-nums;pointer-events:auto;cursor:pointer;color:inherit;font:inherit;touch-action:none;-webkit-tap-highlight-color:transparent}",
     "#g2e-barre .score b{font-size:20px;font-weight:800}",
     "#g2e-barre .score b:first-child{color:#6fdcff}#g2e-barre .score b:last-child{color:#ff8a80}",
@@ -216,10 +217,23 @@ function g2e_barre_lire() {
   if (g2e_barre.derniereSante - g2e_barre.sante > 0.01 && g2e_barre.sante > 0 && g2e_tactile.enJeu) g2e_vibrer(28);
   g2e_barre.derniereSante = g2e_barre.sante;
   if (!texte) return;
-  try { g2e_barre.etat = JSON.parse(texte); } catch (_) { return; }
+  try { g2e_barre.etat = g2e_barre_seul(JSON.parse(texte)); } catch (_) { return; }
   g2e_barre_montrer();
   g2e_musique_match(g2e_barre.etat);
   if (typeof g2e_suivre_match === "function") g2e_suivre_match(g2e_barre.etat);
+}
+
+// Chacun pour soi (course aux armes, match à mort : « but » est donné par le moteur) : mes points à gauche, et tous les autres
+// en face, le meilleur d'abord. Les points sont le niveau tenu par le moteur, et non les seules éliminations.
+function g2e_barre_seul(e) {
+  if (!e.but) return e;
+  e.camp = 1;
+  e.joueurs.forEach(function (j) {
+    j.camp = j.moi ? 1 : 2;
+    j.score = j.niveau;
+  });
+  e.joueurs.sort(function (a, b) { return b.moi - a.moi || b.score - a.score || (a.pseudo < b.pseudo ? -1 : 1); });
+  return e;
 }
 
 // À l'entraînement, les bots sont Herno, son clone et sa bande.
@@ -245,10 +259,11 @@ function g2e_barre_montrer() {
     e.joueurs.filter(function (j) { return j.camp !== nous; }),
   ];
   r.classList.toggle("equipe", e.joueurs.length > 2);
+  r.classList.toggle("seul", !!e.but);
   camps.forEach(function (joueurs, i) {
     var camp = r.querySelector(i ? ".eux" : ".nous");
     var garde = {};
-    joueurs.slice(0, 4).forEach(function (j) {
+    joueurs.slice(0, 5).forEach(function (j, rang) {
       var cle = i + ":" + j.pseudo;
       garde[cle] = true;
       var c = g2e_barre.cartes[cle] || (g2e_barre.cartes[cle] = g2e_barre_carte());
@@ -256,7 +271,8 @@ function g2e_barre_montrer() {
       var nom = f ? f.pseudo : j.moi && !g2e_barre.infos ? g2e_dit("Toi", "You") : j.pseudo;
       c.joueur = { moi: j.moi, pseudo: nom, fiche: f };
       if (c.nom.textContent !== nom) c.nom.textContent = nom;
-      c.niveau.textContent = f && f.niveau ? f.niveau : "";
+      c.niveau.textContent = e.but ? String(j.score) : f && f.niveau ? f.niveau : "";
+      c.racine.style.order = rang;
       if (j.bot) { if (!c.initiale.firstElementChild) c.initiale.innerHTML = g2e_barre_icone("bot"); }
       else c.initiale.textContent = nom.slice(0, 1).toUpperCase();
       var avatar = (f && f.avatar) || (j.bot ? g2e_tete_bot(j.pseudo) : "");
@@ -264,7 +280,7 @@ function g2e_barre_montrer() {
       if (!avatar) c.image.hidden = true;
       c.racine.classList.toggle("mort", !j.vivant);
       c.racine.classList.toggle("parle", !!(f && f.appel && f.parle && !f.muet));
-      c.racine.setAttribute("aria-label", nom + (f ? g2e_dit(" : messages, emojis et appel", ": messages, emojis and call") : ""));
+      c.racine.setAttribute("aria-label", nom + (f ? g2e_dit(" : messages, emojis et appel", ": messages, emojis and call") : "") + (e.but ? ", " + j.score + g2e_dit(j.score > 1 ? " points" : " point", j.score === 1 ? " point" : " points") : ""));
       c.avatar.style.setProperty("--v", j.moi ? Math.min(1, g2e_barre.sante).toFixed(2) : "1");
       if (c.racine.parentNode !== camp) camp.appendChild(c.racine);
     });
@@ -279,7 +295,7 @@ function g2e_barre_montrer() {
   var jauges = r.querySelector(".jauges");
   jauges.hidden = !moi || !g2e_tactile.ecranTactile;
   jauges.style.top = g2e_bas_minicarte() + 6 + "px";
-  if (moi) jauges.querySelector("b").textContent = "$" + moi.argent;
+  if (moi) jauges.querySelector("b").textContent = e.economie ? "$" + moi.argent : "";
   var points = r.querySelectorAll(".score b");
   points[0].textContent = camps[0].length ? camps[0][0].score : 0;
   points[1].textContent = camps[1].length ? camps[1][0].score : 0;
@@ -288,12 +304,13 @@ function g2e_barre_montrer() {
   var petit = "";
   var grand = "";
   if (e.echauffement) { grand = e.avant ? g2e_minutes(e.avant) : g2e_dit("Prêt", "Ready"); petit = g2e_dit("échauffement", "warmup"); }
+  else if (e.but) { grand = e.but; petit = g2e_dit("pour gagner", "to win"); }
   else if (e.bombe) { grand = g2e_minutes(e.bombe); petit = g2e_dit("bombe", "bomb"); }
   else if (e.gele) { grand = g2e_minutes(e.gele); petit = g2e_dit("achats", "buy"); }
   else { grand = g2e_minutes(e.reste); petit = g2e_dit("manche ", "round ") + (e.manche + 1); }
   var html = "<span>" + grand + "</span>" + (petit ? "<small>" + petit + "</small>" : "");
   if (temps.innerHTML !== html) temps.innerHTML = html;
-  r.querySelector(".score").classList.toggle("urgent", !e.echauffement && (e.bombe > 0 || (!e.gele && e.reste <= 15)));
+  r.querySelector(".score").classList.toggle("urgent", !e.echauffement && (e.but ? Math.max(points[0].textContent, points[1].textContent) >= e.but - 1 : e.bombe > 0 || (!e.gele && e.reste <= 15)));
 }
 
 // À la mi-temps et à la fin : qui mène, le score, et ce qui suit. Les commandes s'effacent pendant ce temps.
@@ -315,7 +332,7 @@ function g2e_barre_bilan(e, moi, camps) {
   points[0].textContent = nous;
   points[1].textContent = eux;
   el.querySelector("p").textContent = fin
-    ? g2e_etat.bots ? g2e_dit("Le niveau des bots s'adapte pour la prochaine partie", "The bots' level adapts for your next game") : g2e_dit("Le résultat arrive sur Game2Earn", "The result is on its way to Game2Earn")
+    ? e.but && nous < eux ? camps[1][0].pseudo + g2e_dit(" l'emporte", " wins") : g2e_etat.bots ? g2e_dit("Le niveau des bots s'adapte pour la prochaine partie", "The bots' level adapts for your next game") : g2e_dit("Le résultat arrive sur Game2Earn", "The result is on its way to Game2Earn")
     : g2e_dit("Changement de camp dans ", "Switching sides in ") + e.suite + " s";
 }
 
