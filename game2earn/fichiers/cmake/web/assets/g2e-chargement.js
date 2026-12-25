@@ -82,6 +82,16 @@ var G2E_CONSEILS = {
     ["Herno monte de niveau quand tu gagnes. Il redescend quand tu perds, mais il ne le dira pas.", "Herno levels up when you win. He eases off when you lose, but he won't admit it."],
     ["Recharge à l'abri, jamais au milieu du couloir.", "Reload behind cover, never in the middle of a hallway."],
   ],
+  course: [
+    ["Une élimination par arme, dans l'ordre, et la dernière au couteau.", "One kill per weapon, in order, and the last one with the knife."],
+    ["Le couteau te fait gagner deux rangs d'un coup, et ta victime en perd un.", "The knife moves you up two ranks at once, and your victim loses one."],
+    ["Herno monte de niveau quand tu gagnes. Il redescend quand tu perds, mais il ne le dira pas.", "Herno levels up when you win. He eases off when you lose, but he won't admit it."],
+  ],
+  mort: [
+    ["Tout le monde a la même arme. Le premier à {but} points gagne.", "Everyone has the same weapon. First to {but} points wins."],
+    ["Au couteau, tu marques deux points et ta victime en perd un.", "A knife kill scores two points, and your victim loses one."],
+    ["Recharge à l'abri, jamais au milieu du couloir.", "Reload behind cover, never in the middle of a hallway."],
+  ],
   apprendre: [
     ["Joystick de gauche pour bouger, joystick de droite pour viser.", "Left stick to move, right stick to aim."],
     ["Quatre étapes courtes, puis tu peux défier Herno.", "Four short steps, then you can take on Herno."],
@@ -128,12 +138,13 @@ function g2e_chargement_style() {
   document.head.appendChild(s);
 }
 
-// genre : bots (avec la carte et la taille), apprendre ou defi.
+// genre : bots (avec le mode, la carte et le nombre d'adversaires), apprendre ou defi.
 function g2e_chargement_montrer(genre, bots) {
   if (g2e_chargement.el) return;
   g2e_chargement_style();
   g2e_attente("");
-  var seul = !bots || bots.taille === 1;
+  var libre = g2e_mode_seul(bots);
+  var seul = !bots || (libre ? bots.bots === 1 : bots.taille === 1);
   var moi = (typeof g2e_barre !== "undefined" && g2e_barre.infos && g2e_barre.infos.moi) || null;
   var lui = (typeof g2e_barre !== "undefined" && g2e_barre.infos && g2e_barre.infos.lui) || null;
   var titre = genre === "apprendre" ? g2e_dit("Herno te montre les commandes", "Herno shows you the controls")
@@ -141,7 +152,8 @@ function g2e_chargement_montrer(genre, bots) {
     : seul ? g2e_dit("Tu joues contre Herno", "You're playing Herno")
     : g2e_dit("Herno a envoyé son clone et sa bande", "Herno sent his clone and his crew");
   var cartes = { fy_minilab: "Minilab", de_silo: "Silo", de_cyberaqua: "Cyberaqua" };
-  var sur = genre === "apprendre" ? g2e_dit("Tutoriel", "Tutorial") : genre === "defi" ? g2e_dit("Défi", "Challenge") : g2e_dit("Entraînement", "Training") + ", " + cartes[bots.carte] + ", " + bots.taille + g2e_dit(" contre ", " vs ") + bots.taille;
+  var sur = genre === "apprendre" ? g2e_dit("Tutoriel", "Tutorial") : genre === "defi" ? g2e_dit("Défi", "Challenge") : g2e_dit("Entraînement", "Training") + ", " + cartes[bots.carte] + ", " +
+    (bots.mode === "course" ? g2e_dit("course aux armes", "arms race") : bots.mode === "mort" ? g2e_dit("match à mort", "deathmatch") : bots.taille + g2e_dit(" contre ", " vs ") + bots.taille);
 
   var el = document.createElement("div");
   el.id = "g2e-chargement";
@@ -178,10 +190,10 @@ function g2e_chargement_montrer(genre, bots) {
   g2e_chargement.genre = genre;
 
   // Les conseils se relaient, 4 s chacun : des animations d'opacité, qui continuent quand la page est occupée.
-  var conseils = G2E_CONSEILS[genre] || [];
+  var conseils = G2E_CONSEILS[libre ? bots.mode : genre] || [];
   conseils.forEach(function (c) {
     var p = document.createElement("p");
-    p.textContent = g2e_dit(c[0], c[1]);
+    p.textContent = g2e_dit(c[0], c[1]).replace("{but}", bots ? bots.but : "");
     q(".conseils").appendChild(p);
   });
   var prevue = 9000;

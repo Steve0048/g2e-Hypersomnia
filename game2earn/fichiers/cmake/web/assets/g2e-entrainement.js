@@ -99,9 +99,9 @@ function g2e_choisir_entrainement(suite) {
   el.id = "g2e-choix";
   el.innerHTML = "<form><h1>" + g2e_dit("Entraînement", "Training") + "</h1>" +
     '<div class="colonnes"><fieldset><legend>' + g2e_dit("Mode de jeu", "Game mode") + '</legend><div class="modes">' +
-    mode("bombe", '<circle cx="10.5" cy="14" r="6"/><path d="m14.8 9.6 2-2M16 6.8l1.4-1.4M20.4 7.6h-1.2M16.4 3.6v1.2"/>', g2e_dit("Désamorçage", "Defusal"),
+    mode("bombe", '<circle cx="10.5" cy="14" r="6"/><path d="m14.8 9.6 2-2M16 6.8l1.4-1.4M20.4 7.6h-1.2M16.4 3.6v1.2"/>', g2e_dit("Désamorçage", "Bomb defusal"),
       g2e_dit("En équipe. L'attaque pose la bombe, la défense l'en empêche ou la désamorce. " + G2E_MANCHES_BOTS + " manches pour gagner.", "Team play. Attackers plant the bomb, defenders stop them or defuse it. " + G2E_MANCHES_BOTS + " rounds to win.")) +
-    mode("course", '<path d="M5 20v-4M12 20v-9M19 20V7M5 11l6-6 3 2.5L19 3"/>', g2e_dit("Course aux armes", "Gun game"),
+    mode("course", '<path d="M5 20v-4M12 20v-9M19 20V7M5 11l6-6 3 2.5L19 3"/>', g2e_dit("Course aux armes", "Arms race"),
       g2e_dit("Chacun pour soi. Chaque élimination donne l'arme suivante\u202f; la dernière se fait au couteau.", "Free for all. Every kill gives you the next weapon; the last one is made with the knife.")) +
     mode("mort", '<circle cx="12" cy="12" r="7"/><path d="M12 2.5v5M12 16.5v5M2.5 12h5M16.5 12h5"/>', g2e_dit("Match à mort", "Deathmatch"),
       g2e_dit("Chacun pour soi, avec la même arme. Le premier à " + G2E_BUT_MORT + " points gagne. Au couteau : 2 points, et 1 de moins pour la victime.", "Free for all, same weapon for everyone. First to " + G2E_BUT_MORT + " points wins. Knife kill: 2 points, and the victim loses 1.")) +

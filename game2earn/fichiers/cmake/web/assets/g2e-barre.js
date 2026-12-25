@@ -230,7 +230,8 @@ function g2e_barre_seul(e) {
   e.camp = 1;
   e.joueurs.forEach(function (j) {
     j.camp = j.moi ? 1 : 2;
-    j.score = j.niveau;
+    // Un coup de couteau vaut deux points : le dernier peut dépasser le but.
+    j.score = Math.min(j.niveau, e.but);
   });
   e.joueurs.sort(function (a, b) { return b.moi - a.moi || b.score - a.score || (a.pseudo < b.pseudo ? -1 : 1); });
   return e;
