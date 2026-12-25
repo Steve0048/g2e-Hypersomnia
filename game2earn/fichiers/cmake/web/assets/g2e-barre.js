@@ -308,7 +308,12 @@ function g2e_barre_montrer() {
   if (e.echauffement && partie && e.joueurs.length < partie.joueurs) { grand = e.joueurs.length + "/" + partie.joueurs; petit = g2e_dit("joueurs", "players"); }
   else if (e.echauffement) { grand = e.avant ? g2e_minutes(e.avant) : g2e_dit("Prêt", "Ready"); petit = g2e_dit("échauffement", "warmup"); }
   // La dernière minute d'un match chacun pour soi : le temps, au bout duquel le meilleur score gagne.
-  else if (e.but && partie && e.reste <= 60) { grand = g2e_minutes(e.reste); petit = g2e_dit("reste", "left"); }
+  else if (e.but && partie && e.reste <= 60) {
+    var scores = e.joueurs.map(function (j) { return j.score; }).sort(function (a, b) { return b - a; });
+    grand = g2e_minutes(e.reste);
+    // À égalité au bout du temps, on joue encore cinq minutes au plus : le premier qui passe devant gagne.
+    petit = e.reste < 1 && scores[0] === scores[1] ? g2e_dit("prolongation", "overtime") : g2e_dit("reste", "left");
+  }
   else if (e.but) { grand = e.but; petit = g2e_dit("pour gagner", "to win"); }
   else if (e.bombe) { grand = g2e_minutes(e.bombe); petit = g2e_dit("bombe", "bomb"); }
   else if (e.gele) { grand = g2e_minutes(e.gele); petit = g2e_dit("achats", "buy"); }

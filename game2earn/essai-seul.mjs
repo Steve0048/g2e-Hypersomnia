@@ -103,7 +103,8 @@ if (process.argv[2] === "salle") {
   await un.page.screenshot({ path: "essai-seul-fin.png" })
   const r = recus("resultat")[0]?.corps
   await un.nav.close()
-  if (r?.win_players?.[0]?.toLowerCase() !== places[0].compte.toLowerCase()) echec(`classement attendu, reçu : ${JSON.stringify(r)?.slice(0, 600)}`)
+  // Dans ce rapport, le compte s'écrit « key_… » (« 0x… » ailleurs).
+  if (r?.win_players?.[0]?.toLowerCase() !== places[0].compte.toLowerCase().replace(/^0x/, "key_")) echec(`classement attendu, reçu : ${JSON.stringify(r)?.slice(0, 600)}`)
   console.log(temps(), "RÉUSSI : le jeu rend le classement avec les comptes des places.", JSON.stringify({ ...r, player_infos: Object.fromEntries(Object.entries(r.player_infos).map(([k, x]) => [k.slice(0, 10), { ...x, avatar: undefined }])) }))
   process.exit(0)
 }
