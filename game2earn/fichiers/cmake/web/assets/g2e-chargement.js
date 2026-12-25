@@ -263,7 +263,10 @@ function g2e_chargement_suivre() {
     }
     if (enJeu || (g2e_chargement.genre === "defi" && images > 20) || performance.now() - debut > 60000) {
       // Deux images de plus : la première est encore noire.
-      return requestAnimationFrame(function () { requestAnimationFrame(g2e_chargement_finir); });
+      var finir = function () { g2e_chargement_finir(); };
+      var encore = function () { requestAnimationFrame(finir); };
+      finir.g2e = encore.g2e = true;
+      return requestAnimationFrame(encore);
     }
     requestAnimationFrame(voir);
   };

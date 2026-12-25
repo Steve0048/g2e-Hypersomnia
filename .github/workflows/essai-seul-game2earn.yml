@@ -20,6 +20,9 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - name: L'écran de chargement et le rythme des images
+        run: node game2earn/essai-rythme.mjs
+
       - name: Image du serveur
         run: |
           docker build -t g2e-serveur-essai game2earn/serveur

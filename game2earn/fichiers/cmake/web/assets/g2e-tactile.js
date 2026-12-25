@@ -959,6 +959,9 @@ function g2e_adapter(t) {
     return demander(function appel(t) {
       if (f.g2e) return f(t);
       var r = g2e_travail;
+      // Le moteur vient de calculer cette image-ci : ce qui la suit passe avec elle. Repoussé à la suivante, il trouverait
+      // toujours le moteur devant lui et ne passerait jamais (l'écran de chargement restait affiché sur la partie).
+      if (r.tours && r.debut === t) return f(t);
       var e = t - r.vu;
       r.vu = t;
       if (e > 0 && e < 60) r.ecarts.push(e);

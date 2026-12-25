@@ -69,6 +69,8 @@ if (process.argv[2] === "salle") {
     page.on("pageerror", (e) => echec(`erreur dans la page du joueur ${place + 1} : ${String(e).slice(0, 300)}`))
     page.on("console", (m) => { if (/arena|download|hash|kick|disconnect|Game2Earn/i.test(m.text())) console.log(temps(), `[${place + 1}]`, m.text().slice(0, 200)) })
     await page.setViewport({ width: 844, height: 390, isMobile: true, hasTouch: true })
+    // Comme à une revanche : la partie d'avant s'est finie à une image sur deux, et l'appareil s'en souvient.
+    await page.evaluateOnNewDocument(() => { try { localStorage.setItem("g2e-hypersomnia-rythme", "33") } catch {} })
     await page.goto("http://localhost:8765/banc.html", { waitUntil: "domcontentloaded" })
     await page.waitForFunction(() => window.journal.some((m) => m.type === "pret"), { timeout: 600_000, polling: 1000 })
     ACCES = { etat: "pret", lien: "https://jeu.example/game/127.0.0.1:8412", signalisation, pseudo: places[place].pseudo, motDePasse: "essai", cle: places[place].cle,
@@ -80,6 +82,9 @@ if (process.argv[2] === "salle") {
     await page.screenshot({ path: `essai-seul-${place + 1}.png` })
     if (!e?.joueurs.some((j) => j.moi)) echec(`le joueur ${place + 1} n'est pas entré dans la partie`)
     console.log(temps(), `joueur ${place + 1} dans la partie`, JSON.stringify(e))
+    let voile = true
+    for (let i = 0; i < 20 && voile; i++) { await attendre(500); voile = await page.frames()[1].evaluate(() => Boolean(document.getElementById("g2e-chargement"))) }
+    if (voile) echec(`l'écran de chargement du joueur ${place + 1} reste sur la partie`)
     return { nav, page, etat }
   }
   const un = await entrer(0)
